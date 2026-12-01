@@ -285,7 +285,7 @@ const dentroDeGracia = (t) => !!t.completado_en && (Date.now() - new Date(t.comp
 // Rediseño (21 sept): se quitó toda la regla de "congelamiento" por mes (semana de gracia, mes
 // anterior de solo lectura, etc.) — el monitor y el master pueden gestionar cualquier tarea activa
 // o reabrir cualquier vencida, sin importar de qué mes sea. En su lugar, cada fin de mes se guarda
-// una foto fija de los indicadores (ver junta_indicadores_congelados / JuntaIndicadoresTab) que ya
+// una foto fija de los indicadores (ver junta_indicadores_congelados / JuntaIndicadoresCompacto) que ya
 // no se recalcula después, así que reabrir una tarea vieja nunca altera un indicador ya publicado.
 // Mes al que se le "atribuye" una tarea ya cerrada, para efectos de indicadores — no es el mes en
 // que se asignó (c.semana), sino el mes en que de verdad se resolvió: para una cumplida, el mes en
@@ -364,12 +364,6 @@ const statsPorLiderDelMes = (compromisos, lideres, anio, mes) => {
     .filter(x => x.total > 0 || x.totalCerradas > 0)
     .sort((a,b) => (a.lider.nombre||"").localeCompare(b.lider.nombre||""));
 };
-// Indicadores de la Junta: un solo color (azul) para cualquier % cumplido, sin el semáforo
-// rojo/ámbar/verde — ahí no se busca presionar, solo mostrar el dato. La única señal que cambia
-// con el % es qué tan "lleno" se ve el badge — ver intensidadPct, usada con el prop `intensity`
-// de Badge.
-const colorCumplimientoTexto = (pct) => pct===null || pct===undefined ? C.textMuted : C.blue;
-const intensidadPct = (pct) => pct===null || pct===undefined ? 0.15 : Math.max(0, Math.min(1, pct/100));
 // IDC de Ventas: aquí sí se busca presión visual sobre asesores/tiendas, así que se queda el
 // semáforo clásico. Sin datos = gris. 100% o más = verde. 70-99% = ámbar. Menos de 70% = rojo.
 const colorSemaforoIDC = (pct) => pct===null || pct===undefined ? C.textMuted : pct>=100 ? C.green : pct>=70 ? C.amber : C.red;
@@ -5503,7 +5497,7 @@ function JuntaSeguimientoScreen({ user, lideres, compromisos, setCompromisos, ac
         </div>
       </div>
 
-      <JuntaIndicadoresCompacto user={user} lideres={lideres} compromisos={compromisos} congelados={congelados} setCongelados={setCongelados} anio={anioSel} mes={mesNumSel-1} onElegirMes={(a,m)=>setMesSel(`${a}-${String(m+1).padStart(2,"0")}`)} isMobile={isMobile}/>
+      <JuntaIndicadoresCompacto user={user} lideres={lideres} compromisos={compromisos} congelados={congelados} setCongelados={setCongelados} anio={anioSel} mes={mesNumSel-1} onElegirMes={(a,m)=>setMesSel(`${a}-${String(m+1).padStart(2,"0")}`)} onElegirLider={(id)=>{ setFiltroLider(id); setVistaLista("tareas"); setTimeout(()=>document.getElementById("junta-lista")?.scrollIntoView({ behavior:"smooth", block:"start" }), 80); }} isMobile={isMobile}/>
 
       {pedidosBorrado.length>0 && (
         <div style={{ background:"#fff", border:`1px solid ${C.border}`, borderLeft:`4px solid ${C.amber}`, borderRadius:12, padding:"12px 16px", marginBottom:16 }}>
@@ -5525,6 +5519,7 @@ function JuntaSeguimientoScreen({ user, lideres, compromisos, setCompromisos, ac
         <SelectorVistas compacto={isMobile} opciones={[["tareas","Tareas","check"],["acuerdos","Acuerdos","lock"]]} vista={vistaLista} onElegir={setVistaLista}/>
       </div>
 
+      <div id="junta-lista" style={{ scrollMarginTop:isMobile?190:110 }}/>
       {vistaLista==="acuerdos" ? <JuntaAcuerdosLista acuerdos={acuerdos||[]}/> : (<>
       <Card style={{ marginBottom:16 }} p="12px">
         <div style={{ display:"flex", alignItems:"center", gap:8, flexWrap:"wrap" }}>
@@ -5663,75 +5658,126 @@ const statsDesdeCongelado = (c) => ({ totalMartes:c.total_martes, sesiones:c.ses
 // que devuelve statsPorLiderDelMes, para que el resto de la pantalla no tenga que distinguir.
 const statsLideresDesdeCongelado = (c) => (c.por_lider || []).map(p => ({ lider:{ id:p.lider_id, nombre:p.nombre }, total:p.total, completadas:p.completadas, completadasATiempo:p.completadasATiempo, totalCerradas:p.totalCerradas, pct:p.pct, pctATiempo:p.pctATiempo }));
 
-// Indicadores compactos (22 nov 2026), arriba de Seguimiento y siempre visibles para la supervisión:
-// una franja con Sesiones · Cumplimiento · A tiempo y el % de cada líder. "Ver detalle" despliega lo
-// demás (rankings, historial por mes y "Congelar este mes ahora"). Mismos cálculos de siempre: si el
-// mes está congelado se usa su foto fija; si no, statsDelMes / statsPorLiderDelMes en vivo.
-function JuntaIndicadoresCompacto({ user, lideres, compromisos, congelados, setCongelados, anio, mes, onElegirMes, isMobile }) {
-  const [detalle, setDetalle] = useState(false);
-  const congelado = congeladoDeMes(congelados, anio, mes);
-  const s = congelado ? statsDesdeCongelado(congelado) : statsDelMes(compromisos, anio, mes);
-  const porLider = congelado ? statsLideresDesdeCongelado(congelado) : statsPorLiderDelMes(compromisos, lideres, anio, mes);
-  const ranking = [...porLider].sort((a,b)=> (b.pct??-1) - (a.pct??-1) || b.total - a.total);
-  const hoy = toColombiaDate();
-  const esMesEnCurso = anio===hoy.getFullYear() && mes===hoy.getMonth();
-  const monitorMes = getMonitorDeMes(lideres, anio, mes);
-  const dato = (etiqueta, valor, color, sub, titulo) => (
-    <div title={titulo} style={{ minWidth:0, padding:isMobile?"2px 4px":"2px 10px", textAlign:isMobile?"center":"left" }}>
-      <div style={{ fontFamily:font.body, fontSize:isMobile?9.5:10, color:C.textMuted, textTransform:"uppercase", letterSpacing:"0.06em", whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{etiqueta}</div>
-      <div style={{ fontFamily:font.mono, fontSize:isMobile?18:21, fontWeight:700, color, lineHeight:1.25 }}>{valor}</div>
-      {!isMobile && sub && <div style={{ fontFamily:font.body, fontSize:10.5, color:C.textMuted, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{sub}</div>}
-    </div>
-  );
+// Indicadores de Seguimiento (rediseño 1 dic 2026): una sola tarjeta con
+//  · selector de periodo: Mes (sigue al ‹ mes › de la página) · Año · Periodo (desde/hasta) · Todo,
+//  · Sesiones (martes con checklist), Cumplimiento y A tiempo en anillos,
+//  · «Mes a mes» (solo si el periodo tiene más de un mes): cumplimiento y a tiempo de cada mes,
+//  · «Tareas del …»: una barra con cuántas tareas tuvo cada líder,
+//  · y una sola tabla por líder (tareas · cumplimiento · a tiempo), de más a menos tareas.
+// Los periodos de varios meses SUMAN las cantidades de cada mes (no promedian porcentajes): cada mes
+// congelado aporta su foto fija y el que no, su cálculo en vivo — mismos números que el mes solo.
+// Un solo color (azul) como siempre en la Junta: sin semáforo ni etiquetas de «atención».
+const JI_A_TIEMPO = "#7FA3BB"; // segundo azul: el «a tiempo» (el cumplimiento va en C.blue)
+const JI_TONOS = ["#1A3B52","#265D7F","#4F7C9A","#7FA3BB","#A9C0CF","#C9D7E1","#DCE6ED"];
+const jiMesKey = (anio, mes) => `${anio}-${String(mes+1).padStart(2,"0")}`;
+const jiMesesDisponibles = () => {
+  const r = []; const ini = new Date(JUNTA_ROTATION_EPOCH + "T12:00:00"); const hoy = toColombiaDate();
+  let a = ini.getFullYear(), m = ini.getMonth();
+  while (a < hoy.getFullYear() || (a === hoy.getFullYear() && m <= hoy.getMonth())) { r.push({ anio:a, mes:m }); m++; if (m > 11) { m = 0; a++; } }
+  return r; // del más viejo al más reciente
+};
+const jiPct = (n, d) => d ? Math.round((n / d) * 100) : null;
+
+function JiAnillo({ pct, color, size=74 }) {
+  const r = (size - 12) / 2, L = 2 * Math.PI * r, v = pct===null || pct===undefined ? 0 : Math.max(0, Math.min(100, pct));
   return (
-    <div style={{ marginBottom:16 }}>
-      <Card p={isMobile?"10px":"12px 14px"}>
-        <div style={{ display:"flex", alignItems:"center", gap:8, flexWrap:"wrap", marginBottom:8, fontFamily:font.body, fontSize:12 }}>
-          <b style={{ color:C.text, fontSize:12.5 }}>Indicadores</b>
-          {esMesEnCurso && <span style={{ color:C.textMuted, fontSize:11 }}>· mes en curso</span>}
-          {congelado && <Badge color={C.textMuted} sm title={`Foto fija guardada el ${fmtFechaHora(congelado.congelado_en)}${congelado.congelado_por?" · "+congelado.congelado_por:""} — no se vuelve a calcular.`}>🔒 Congelado</Badge>}
-          {!esMesEnCurso && <span style={{ color:C.textSub, fontSize:11.5 }}>Monitor: <b style={{ color:C.goldDark }}>{monitorMes ? (monitorMes.nombre || "— sin nombre") : "—"}</b></span>}
-          <button onClick={()=>setDetalle(d=>!d)} style={{ marginLeft:"auto", background:"none", border:"none", color:C.blue, cursor:"pointer", fontFamily:font.body, fontSize:12, fontWeight:600, display:"inline-flex", alignItems:"center", gap:4, padding:0 }}>{detalle ? "Ocultar detalle" : "Ver detalle"}<Icon n={detalle?"up":"down"} s={13}/></button>
-        </div>
-        <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", background:C.surfaceAlt, border:`1px solid ${C.border}`, borderRadius:10, padding:isMobile?"6px 2px":"8px 4px" }}>
-          {dato("Sesiones", `${s.sesiones}/${s.totalMartes}`, s.sesiones>=s.totalMartes?C.green:C.amber, "martes con checklist")}
-          {dato("Cumplimiento", s.pct===null?"—":`${s.pct}%`, colorCumplimientoTexto(s.pct), `${s.completadas} de ${s.totalCerradas} cerradas${s.activas>0?` · ${s.activas} activa${s.activas===1?"":"s"}`:""}`)}
-          {dato("A tiempo", s.pctATiempo===null||s.pctATiempo===undefined?"—":`${s.pctATiempo}%`, colorCumplimientoTexto(s.pctATiempo), s.completadasATiempo===undefined?"sin dato en esta foto":`${s.completadasATiempo} sin reabrirse vencidas`, "De lo cerrado, cuánto se cumplió sin haber tenido que reabrirse después de estar vencido.")}
-        </div>
-        {ranking.length>0 && (
-          <div style={{ display:"grid", gridTemplateColumns:isMobile?"1fr 1fr":"repeat(auto-fill, minmax(190px, 1fr))", gap:6, marginTop:8 }}>
-            {ranking.map(x=>(
-              <div key={x.lider.id} title={`${x.lider.nombre||"— sin nombre"}: ${x.completadas} de ${x.totalCerradas} cerradas cumplidas${x.pctATiempo!==undefined?` · ${x.pctATiempo===null?"—":x.pctATiempo+"%"} a tiempo`:""} · ${x.total} tareas del mes`} style={{ display:"flex", alignItems:"center", gap:6, padding:"5px 9px", border:`1px solid ${C.border}`, borderRadius:8, background:"#fff", minWidth:0 }}>
-                <span style={{ flex:1, minWidth:0, fontFamily:font.body, fontSize:12, fontWeight:600, color:C.text, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{x.lider.nombre || "— sin nombre"}</span>
-                {!isMobile && <span style={{ fontFamily:font.body, fontSize:10.5, color:C.textMuted, whiteSpace:"nowrap" }}>{x.completadas}/{x.totalCerradas}</span>}
-                <span style={{ fontFamily:font.mono, fontSize:12, fontWeight:700, color:colorCumplimientoTexto(x.pct), whiteSpace:"nowrap" }}>{x.pct===null?"—":`${x.pct}%`}</span>
-              </div>
-            ))}
-          </div>
-        )}
-      </Card>
-      {detalle && (
-        <div style={{ marginTop:10 }}>
-          <JuntaIndicadoresTab embebido mesFijo={{ anio, mes }} onElegirMes={onElegirMes} user={user} lideres={lideres} compromisos={compromisos} congelados={congelados} setCongelados={setCongelados} isMobile={isMobile}/>
-        </div>
-      )}
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ flexShrink:0 }}>
+      <circle cx={size/2} cy={size/2} r={r} fill="none" stroke="rgba(38,93,127,0.12)" strokeWidth="9"/>
+      {v>0 && <circle cx={size/2} cy={size/2} r={r} fill="none" stroke={color} strokeWidth="9" strokeLinecap="round" strokeDasharray={`${L*v/100} ${L}`} transform={`rotate(-90 ${size/2} ${size/2})`} style={{ transition:"stroke-dasharray .5s ease" }}/>}
+      <text x={size/2} y={size/2+5} textAnchor="middle" fontFamily={font.mono} fontWeight="700" fontSize={size*0.21} fill={C.text}>{pct===null || pct===undefined ? "—" : `${pct}%`}</text>
+    </svg>
+  );
+}
+
+function JiBarra({ pct, color, n, d, isMobile }) {
+  return (
+    <div style={{ display:"flex", alignItems:"center", gap:8, minWidth:0 }}>
+      <div style={{ flex:1, height:8, borderRadius:9, background:"rgba(38,93,127,0.1)", overflow:"hidden", minWidth:40 }}>
+        <div style={{ width:`${pct||0}%`, height:"100%", borderRadius:9, background:color, transition:"width .5s ease" }}/>
+      </div>
+      <span style={{ fontFamily:font.mono, fontSize:12.5, fontWeight:700, color:pct===null?C.textMuted:C.text, width:40, textAlign:"right" }}>{pct===null ? "—" : `${pct}%`}</span>
+      {!isMobile && <span style={{ fontFamily:font.body, fontSize:11, color:C.textMuted, width:50, whiteSpace:"nowrap" }}>{d ? `${n} de ${d}` : "sin cierres"}</span>}
     </div>
   );
 }
 
-// ── SCREEN: Junta Admin — Indicadores (cumplimiento del Monitor) ────────────
-// `embebido` (22 nov 2026): va dentro del "Ver detalle" de los indicadores compactos de Seguimiento.
-// Ahí no lleva título ni selector propio (usa el mes elegido arriba, `mesFijo`), ni los 3 números
-// (ya están en la franja); el historial por mes sirve para saltar a ese mes (`onElegirMes`). Los
-// cálculos son exactamente los mismos.
-function JuntaIndicadoresTab({ user, lideres, compromisos, congelados, setCongelados, isMobile, embebido, mesFijo, onElegirMes }) {
-  const MESES = ["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"];
+function JuntaIndicadoresCompacto({ user, lideres, compromisos, congelados, setCongelados, anio, mes, onElegirMes, onElegirLider, isMobile }) {
+  const [modo, setModo] = useState("mes"); // 'mes' | 'anio' | 'periodo' | 'todo'
+  const disponibles = jiMesesDisponibles();
+  const ultimo = disponibles[disponibles.length-1];
+  const anios = [...new Set(disponibles.map(m=>m.anio))];
+  const [anioVista, setAnioVista] = useState(anio);
+  const [desde, setDesde] = useState(() => { const i = Math.max(0, disponibles.length-3); return jiMesKey(disponibles[i].anio, disponibles[i].mes); });
+  const [hasta, setHasta] = useState(() => jiMesKey(ultimo.anio, ultimo.mes));
+  const [orden, setOrden] = useState("tareas"); // 'lider' | 'tareas' | 'pct' | 'tiempo'
   const [congelando, setCongelando] = useState(false);
-  // Guarda a mano la foto fija de un mes ya terminado — pensado como respaldo de la tarea
-  // programada automática (por si no llegó a correr), no como el camino normal. Una vez guardada,
-  // ese mes ya no se vuelve a recalcular nunca, sin importar qué pase después con sus tareas.
-  const congelarMesAhora = async (anio, mes) => {
-    if (!await confirmar(`¿Guardar la foto fija de ${MESES[mes]} ${anio}? Después de esto, el indicador de ese mes queda congelado para siempre, aunque se reabran o cambien tareas suyas más adelante.`)) return;
+
+  // Meses que entran en el periodo elegido.
+  const meses = modo==="mes" ? [{ anio, mes }]
+    : modo==="anio" ? disponibles.filter(m=>m.anio===anioVista)
+    : modo==="periodo" ? disponibles.filter(m=>{ const k = jiMesKey(m.anio, m.mes); const [a,b] = desde<=hasta ? [desde,hasta] : [hasta,desde]; return k>=a && k<=b; })
+    : disponibles;
+
+  // Datos de cada mes (foto fija si está congelado; si no, en vivo) + qué martes tuvieron checklist.
+  const hoyStr = todayStr;
+  const porMes = meses.map(({ anio:a, mes:m }) => {
+    const cong = congeladoDeMes(congelados, a, m);
+    const s = cong ? statsDesdeCongelado(cong) : statsDelMes(compromisos, a, m);
+    const lid = cong ? statsLideresDesdeCongelado(cong) : statsPorLiderDelMes(compromisos, lideres, a, m);
+    const martes = martesDelMes(a, m);
+    const conChecklist = new Set(compromisos.filter(c=>martes.includes(c.semana)).map(c=>c.semana));
+    // En una foto fija solo se guardó CUÁNTAS sesiones hubo; si las tareas de hoy ya no cuadran con
+    // ese número, se pintan las primeras N como hechas (el número es el que manda, no las fechas).
+    const usaFechas = !cong || conChecklist.size===s.sesiones;
+    const dias = martes.map((d,i)=>({ d, hecho: usaFechas ? conChecklist.has(d) : i < s.sesiones, futuro: !cong && d >= hoyStr }));
+    return { anio:a, mes:m, cong, s, lid, dias, monitor:getMonitorDeMes(lideres, a, m) };
+  });
+
+  // Suma del periodo.
+  const tot = porMes.reduce((t, x) => {
+    t.sesiones += x.s.sesiones||0; t.totalMartes += x.s.totalMartes||0; t.totalTareas += x.s.totalTareas||0;
+    t.completadas += x.s.completadas||0; t.totalCerradas += x.s.totalCerradas||0; t.activas += x.s.activas||0;
+    if (x.s.completadasATiempo!==undefined) { t.aTiempo += x.s.completadasATiempo||0; t.cerradasConTiempo += x.s.totalCerradas||0; t.completadasConTiempo += x.s.completadas||0; }
+    return t;
+  }, { sesiones:0, totalMartes:0, totalTareas:0, completadas:0, totalCerradas:0, activas:0, aTiempo:0, cerradasConTiempo:0, completadasConTiempo:0 });
+  const pct = jiPct(tot.completadas, tot.totalCerradas);
+  const pctT = jiPct(tot.aTiempo, tot.cerradasConTiempo);
+  const mapa = new Map();
+  porMes.forEach(x => x.lid.forEach(p => {
+    const id = p.lider.id; const vivo = lideres.find(l=>l.id===id);
+    const r = mapa.get(id) || { id, nombre:(vivo?.nombre || p.lider.nombre || "— sin nombre"), usuario_id:vivo?.usuario_id, total:0, completadas:0, totalCerradas:0, aTiempo:0, cerradasConTiempo:0 };
+    r.total += p.total||0; r.completadas += p.completadas||0; r.totalCerradas += p.totalCerradas||0;
+    if (p.completadasATiempo!==undefined) { r.aTiempo += p.completadasATiempo||0; r.cerradasConTiempo += p.totalCerradas||0; }
+    mapa.set(id, r);
+  }));
+  const filas = [...mapa.values()].map(r => ({ ...r, pct:jiPct(r.completadas, r.totalCerradas), pctT:jiPct(r.aTiempo, r.cerradasConTiempo) }));
+  // El color de cada líder sale de su lugar por cantidad de tareas (el más oscuro, el que más tiene),
+  // igual en la barra y en el cuadrito de la tabla, sin importar cómo se ordene la tabla.
+  const porTareas = [...filas].sort((a,b)=> b.total - a.total || a.nombre.localeCompare(b.nombre));
+  const tono = new Map(porTareas.map((r,i)=>[r.id, JI_TONOS[Math.min(i, JI_TONOS.length-1)]]));
+  const sumaTareas = porTareas.reduce((s,r)=>s+r.total, 0);
+  const ordenadas = orden==="tareas" ? porTareas
+    : orden==="lider" ? [...filas].sort((a,b)=>a.nombre.localeCompare(b.nombre))
+    : orden==="pct" ? [...filas].sort((a,b)=>(b.pct??-1)-(a.pct??-1) || b.total-a.total)
+    : [...filas].sort((a,b)=>(b.pctT??-1)-(a.pctT??-1) || b.total-a.total);
+
+  const hoy = toColombiaDate();
+  const esMesEnCurso = modo==="mes" && anio===hoy.getFullYear() && mes===hoy.getMonth();
+  const congMes = modo==="mes" ? porMes[0]?.cong : null;
+  const nCong = porMes.filter(x=>x.cong).length;
+  const corto = (m) => MESES_NOMBRE[m].slice(0,3).toLowerCase();
+  const titulo = modo==="mes" ? `${MESES_NOMBRE[mes]} ${anio}`
+    : modo==="anio" ? `Año ${anioVista}`
+    : modo==="periodo" ? (meses.length ? `${corto(meses[0].mes)} ${meses[0].anio} – ${corto(meses[meses.length-1].mes)} ${meses[meses.length-1].anio}` : "Periodo")
+    : "Todo el historial";
+  const palabraPeriodo = modo==="mes" ? "del mes" : modo==="anio" ? "del año" : "del periodo";
+
+  // Congelar a mano (respaldo de la tarea automática) — solo en la vista de un mes ya terminado.
+  const martesMes = martesDelMes(anio, mes);
+  const finRealMes = martesMes.length ? domingoDeLaSemana(martesMes[martesMes.length-1]) : null;
+  const mesTermino = finRealMes ? todayStr > finRealMes : false;
+  const congelarMesAhora = async () => {
+    if (!await confirmar(`¿Guardar la foto fija de ${MESES_NOMBRE[mes]} ${anio}? Después de esto, el indicador de ese mes queda congelado para siempre, aunque se reabran o cambien tareas suyas más adelante.`)) return;
     setCongelando(true);
     const s = statsDelMes(compromisos, anio, mes);
     const porLider = statsPorLiderDelMes(compromisos, lideres, anio, mes)
@@ -5746,168 +5792,170 @@ function JuntaIndicadoresTab({ user, lideres, compromisos, congelados, setCongel
     else if (error) alert(`No se pudo congelar: ${error.message||"error desconocido"}`);
   };
 
-  const listaMeses = () => {
-    const meses = [];
-    const inicio = new Date(JUNTA_ROTATION_EPOCH + "T12:00:00");
-    let anio = inicio.getFullYear(), mes = inicio.getMonth();
-    const hoy = toColombiaDate();
-    const anioActual = hoy.getFullYear(), mesActual = hoy.getMonth();
-    while (anio < anioActual || (anio === anioActual && mes <= mesActual)) {
-      meses.push({ anio, mes });
-      mes++; if (mes > 11) { mes = 0; anio++; }
-    }
-    return meses.reverse();
+  const etiqueta = { fontFamily:font.body, fontSize:10.5, color:C.textMuted, textTransform:"uppercase", letterSpacing:"0.07em" };
+  const caja = { background:C.surfaceAlt, border:`1px solid ${C.border}`, borderRadius:14, padding:isMobile?"12px":"14px 16px" };
+  const selStyle = { background:"#fff", border:`1px solid ${C.border}`, borderRadius:10, padding:"6px 10px", color:C.text, fontFamily:font.body, fontSize:12.5, fontWeight:600, outline:"none", cursor:"pointer" };
+  const opcionesMes = disponibles.map(m=><option key={jiMesKey(m.anio,m.mes)} value={jiMesKey(m.anio,m.mes)}>{MESES_NOMBRE[m.mes]} {m.anio}</option>);
+  const flecha = (dir, ok, fn) => <button onClick={fn} disabled={!ok} aria-label={dir<0?"Año anterior":"Año siguiente"} style={{ width:26, height:26, borderRadius:"50%", border:"none", background:"none", color:ok?C.text:C.border, cursor:ok?"pointer":"default", display:"grid", placeItems:"center" }}><Icon n="right" s={14} style={dir<0?{ transform:"rotate(180deg)" }:undefined}/></button>;
+  const encabezado = (k, txt, w) => <th onClick={()=>setOrden(k)} style={{ ...etiqueta, fontWeight:600, textAlign:"left", padding:"0 10px 8px", cursor:"pointer", width:w, color:orden===k?C.blue:C.textMuted, whiteSpace:"nowrap", userSelect:"none" }}>{txt}{orden===k ? " ▾" : ""}</th>;
+  const monitoresTxt = modo==="mes" ? (porMes[0]?.monitor?.nombre || "—")
+    : porMes.map(x=>`${(x.monitor?.nombre||"—").split(" ")[0]} (${corto(x.mes)}${porMes.some(y=>y.anio!==x.anio)?` ${String(x.anio).slice(2)}`:""})`).join(" · ");
+  const varios = porMes.length > 1;
+  const chipPersona = (r, size) => {
+    const foto = fotoDeUsuario(r.usuario_id);
+    return foto ? <FotoPersona fotoUrl={foto} nombre={r.nombre} size={size}/> : <FotoPersona nombre={r.nombre} size={size}/>;
   };
 
-  const meses = listaMeses();
-  const actual = meses[0];
-  // El cuadro de arriba muestra por defecto el mes en curso, pero se puede elegir cualquier mes
-  // anterior desde el selector — selMesIdx es el índice dentro de `meses` (0 = mes en curso, ya
-  // que `meses` viene ordenado del más reciente al más antiguo).
-  const [selMesIdx, setSelMesIdx] = useState(0);
-  const seleccionado = (embebido && mesFijo) ? mesFijo : (meses[selMesIdx] || actual);
-  const esMesEnCursoSel = !!(seleccionado && actual && seleccionado.anio===actual.anio && seleccionado.mes===actual.mes);
-  const monitorSel = seleccionado ? getMonitorDeMes(lideres, seleccionado.anio, seleccionado.mes) : null;
-  const congeladoSel = seleccionado ? congeladoDeMes(congelados, seleccionado.anio, seleccionado.mes) : null;
-  const statsSel = seleccionado ? (congeladoSel ? statsDesdeCongelado(congeladoSel) : statsDelMes(compromisos, seleccionado.anio, seleccionado.mes)) : null;
-  // El desglose por líder también queda dentro de la foto fija (congeladoSel.por_lider) cuando el
-  // mes ya está congelado — así nunca se desajusta del total, igual que statsSel.
-  const statsLideresSel = seleccionado ? (congeladoSel ? statsLideresDesdeCongelado(congeladoSel) : statsPorLiderDelMes(compromisos, lideres, seleccionado.anio, seleccionado.mes)) : [];
-  // El mes seleccionado solo "termina de verdad" cuando pasa el domingo de su ÚLTIMA semana (igual
-  // que decide el corte automático, ver scripts/congelar-mes-junta.js) — no apenas deja de ser el
-  // mes en curso. Sin esto, entre el 1 y el 4 de octubre septiembre ya se vería como "mes anterior"
-  // y el botón de abajo dejaría congelarlo por error, aunque su última semana (mar 29, vence
-  // domingo 4 oct) todavía tuviera tareas activas sin resolver.
-  const martesDelMesSel = seleccionado ? martesDelMes(seleccionado.anio, seleccionado.mes) : [];
-  const finRealMesSel = martesDelMesSel.length ? domingoDeLaSemana(martesDelMesSel[martesDelMesSel.length-1]) : null;
-  const mesSelTerminoDeVerdad = finRealMesSel ? todayStr > finRealMesSel : false;
-  // Cumplimiento (%) y cantidad de tareas son cosas distintas — alguien puede tener pocas
-  // tareas con 100% de cumplimiento, y otra persona muchas tareas con menor %. Se muestran
-  // como dos rankings separados en vez de una sola lista. pct puede ser null (sin tareas
-  // cerradas todavía) — se manda al final del ranking, no se trata como 0.
-  const topCumplimiento = [...statsLideresSel].sort((a,b)=> (b.pct??-1) - (a.pct??-1) || b.total - a.total);
-  const topCantidad = [...statsLideresSel].sort((a,b)=> b.total - a.total || (b.pct??-1) - (a.pct??-1));
-  // Ranking de "a tiempo" por líder — ordenado de PEOR a mejor (el que más se atrasa primero, es
-  // decir el que más veces tuvo que reabrir una tarea vencida antes de cumplirla), para que salte
-  // a la vista quién necesita más seguimiento. "Sin cierres aún" (pctATiempo null) va al final, no
-  // se trata como el peor caso.
-  const topATiempo = [...statsLideresSel].sort((a,b)=> (a.pctATiempo??101) - (b.pctATiempo??101) || b.total - a.total);
-  const hayDatoATiempo = statsLideresSel.some(s => s.pctATiempo!==undefined);
-
   return (
-    <div>
-      {!embebido && <PageHeader title="Indicadores" subtitle="Cumplimiento del Monitor, mes a mes" />}
+    <div style={{ marginBottom:16 }}>
+      <Card p={isMobile?"12px":"16px 18px"}>
+        {/* Título, congelado y monitor(es) */}
+        <div style={{ display:"flex", alignItems:"center", gap:8, flexWrap:"wrap", marginBottom:10, fontFamily:font.body, fontSize:12.5 }}>
+          <b style={{ color:C.text, fontSize:13.5 }}>Indicadores · <span style={{ textTransform:modo==="periodo"?"capitalize":"none" }}>{titulo}</span></b>
+          {esMesEnCurso && <span style={{ color:C.textMuted, fontSize:11 }}>· mes en curso</span>}
+          {congMes && <Badge color={C.textMuted} sm title={`Foto fija guardada el ${fmtFechaHora(congMes.congelado_en)}${congMes.congelado_por?" · "+congMes.congelado_por:""} — no se vuelve a calcular.`}>🔒 Congelado</Badge>}
+          {modo==="mes" && !congMes && !esMesEnCurso && puede(user, "junta.indicadores.congelar") && (mesTermino
+            ? <button onClick={congelarMesAhora} disabled={congelando} style={{ background:"none", border:`1px solid ${C.border}`, borderRadius:6, color:C.textMuted, cursor:"pointer", fontSize:10.5, padding:"3px 8px", fontFamily:font.body }}>{congelando?"...":"Congelar este mes ahora"}</button>
+            : <span style={{ fontSize:10.5, color:C.textMuted }} title="Su última semana todavía tiene plazo hasta esa fecha — no se puede congelar antes, para no dejar tareas activas sin oportunidad de cerrar.">Se podrá congelar desde el {finRealMes}</span>)}
+          <span style={{ color:C.textSub, fontSize:12, minWidth:0 }}>{varios ? "Monitores" : "Monitor"}: <b style={{ color:C.goldDark }}>{monitoresTxt}</b></span>
+        </div>
 
-      {!actual ? (
-        <Card><div style={{ textAlign:"center", padding:20, color:C.textMuted, fontFamily:font.body, fontSize:13 }}>Aún no hay meses para mostrar.</div></Card>
-      ) : (
-        <Card glow={!embebido} style={{ marginBottom:16 }}>
-          <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", flexWrap:"wrap", gap:8, marginBottom:embebido?0:14 }}>
-            <div style={{ display:"flex", alignItems:"center", gap:8, flexWrap:"wrap" }}>
-              {embebido ? <b style={{ fontFamily:font.body, fontSize:13, color:C.text }}>Detalle de {MESES[seleccionado.mes]} {seleccionado.anio}</b> : <select value={selMesIdx} onChange={e=>setSelMesIdx(Number(e.target.value))} style={{ background:C.surfaceAlt, border:`1px solid ${C.border}`, borderRadius:6, padding:"5px 9px", color:C.text, fontFamily:font.body, fontSize:12, fontWeight:600, outline:"none", cursor:"pointer" }}>
-                {meses.map((m,i)=><option key={`${m.anio}-${m.mes}`} value={i}>{MESES[m.mes]} {m.anio}</option>)}
-              </select>}
-              {esMesEnCursoSel && <div style={{ fontFamily:font.body, fontSize:11, color:C.textMuted, textTransform:"uppercase", letterSpacing:"0.07em" }}>· mes en curso</div>}
-              {congeladoSel && <Badge color={C.textMuted} sm title={`Foto fija guardada el ${fmtFechaHora(congeladoSel.congelado_en)}${congeladoSel.congelado_por?" · "+congeladoSel.congelado_por:""} — no se vuelve a calcular.`}>🔒 Congelado</Badge>}
-              {!congeladoSel && !esMesEnCursoSel && puede(user, "junta.indicadores.congelar") && (mesSelTerminoDeVerdad ? (
-                <button onClick={()=>congelarMesAhora(seleccionado.anio, seleccionado.mes)} disabled={congelando} style={{ background:"none", border:`1px solid ${C.border}`, borderRadius:5, color:C.textMuted, cursor:"pointer", fontSize:10, padding:"3px 8px", fontFamily:font.body }}>{congelando?"...":"Congelar este mes ahora"}</button>
-              ) : (
-                <div style={{ fontFamily:font.body, fontSize:10, color:C.textMuted }} title="Su última semana todavía tiene plazo hasta esa fecha — no se puede congelar antes, para no dejar tareas activas sin oportunidad de cerrar.">Se podrá congelar desde el {finRealMesSel}</div>
-              ))}
-            </div>
-            <div style={{ fontFamily:font.body, fontSize:12, color:C.textSub }}>Monitor: <span style={{ color:C.goldLight, fontWeight:700 }}>{monitorSel ? (monitorSel.nombre || "— sin nombre") : "—"}</span></div>
-          </div>
-          {!embebido && <div style={{ display:"grid", gridTemplateColumns:isMobile?"1fr":"1fr 1fr 1fr", gap:12 }}>
-            <div style={{ background:C.surfaceAlt, border:`1px solid ${C.border}`, borderRadius:8, padding:"12px 14px" }}>
-              <div style={{ fontFamily:font.body, fontSize:10, color:C.textMuted, textTransform:"uppercase", letterSpacing:"0.07em", marginBottom:6 }}>Sesiones hechas</div>
-              <div style={{ fontFamily:font.mono, fontSize:24, fontWeight:700, color:statsSel.sesiones>=statsSel.totalMartes?C.green:C.amber }}>{statsSel.sesiones} / {statsSel.totalMartes}</div>
-              <div style={{ fontFamily:font.body, fontSize:11, color:C.textMuted, marginTop:3 }}>martes con checklist registrado</div>
-            </div>
-            <div style={{ background:C.surfaceAlt, border:`1px solid ${C.border}`, borderRadius:8, padding:"12px 14px" }}>
-              <div style={{ fontFamily:font.body, fontSize:10, color:C.textMuted, textTransform:"uppercase", letterSpacing:"0.07em", marginBottom:6 }}>Cumplimiento total</div>
-              <div style={{ fontFamily:font.mono, fontSize:24, fontWeight:700, color:colorCumplimientoTexto(statsSel.pct) }}>{statsSel.pct===null?"—":`${statsSel.pct}%`}</div>
-              <div style={{ fontFamily:font.body, fontSize:11, color:C.textMuted, marginTop:3 }}>{statsSel.completadas} de {statsSel.totalCerradas} tareas cerradas completadas</div>
-              {statsSel.activas>0 && <div style={{ fontFamily:font.body, fontSize:10.5, color:C.textMuted, marginTop:2 }}>{statsSel.activas} todavía activa{statsSel.activas===1?"":"s"} — no cuenta{statsSel.activas===1?"":"n"} aún</div>}
-            </div>
-            <div style={{ background:C.surfaceAlt, border:`1px solid ${C.border}`, borderRadius:8, padding:"12px 14px" }} title="De lo cumplido, cuánto se cumplió sin haber tenido que reabrirse después de estar vencido. Incluye lo que se hizo tarde (después de reabrirse) como cumplido, pero no como 'a tiempo'.">
-              <div style={{ fontFamily:font.body, fontSize:10, color:C.textMuted, textTransform:"uppercase", letterSpacing:"0.07em", marginBottom:6 }}>Cumplimiento a tiempo</div>
-              <div style={{ fontFamily:font.mono, fontSize:24, fontWeight:700, color:colorCumplimientoTexto(statsSel.pctATiempo) }}>{statsSel.pctATiempo===null||statsSel.pctATiempo===undefined?"—":`${statsSel.pctATiempo}%`}</div>
-              <div style={{ fontFamily:font.body, fontSize:11, color:C.textMuted, marginTop:3 }}>{statsSel.completadasATiempo===undefined?"sin dato en esta foto":`${statsSel.completadasATiempo} de ${statsSel.totalCerradas} sin reabrirse vencidas`}</div>
-            </div>
+        {/* Selector de periodo */}
+        <div style={{ display:"flex", alignItems:"center", gap:8, flexWrap:"wrap", marginBottom:14 }}>
+          <SelectorVistas compacto sinMargen opciones={[["mes","Mes","cal"],["anio","Año","history"],["periodo","Periodo","list"],["todo","Todo","grid"]]} vista={modo} onElegir={(v)=>{ if(v==="anio") setAnioVista(anio); setModo(v); }}/>
+          {modo==="anio" && <div style={{ display:"inline-flex", alignItems:"center", gap:2, background:"#fff", border:`1px solid ${C.border}`, borderRadius:99, padding:2 }}>
+            {flecha(-1, anios.indexOf(anioVista)>0, ()=>setAnioVista(anios[anios.indexOf(anioVista)-1]))}
+            <span style={{ fontFamily:font.body, fontSize:13, fontWeight:700, color:C.text, minWidth:40, textAlign:"center" }}>{anioVista}</span>
+            {flecha(1, anios.indexOf(anioVista)<anios.length-1, ()=>setAnioVista(anios[anios.indexOf(anioVista)+1]))}
           </div>}
-          {statsLideresSel.length>0 && (
-            <div style={{ display:"grid", gridTemplateColumns:isMobile?"1fr":(hayDatoATiempo?"1fr 1fr 1fr":"1fr 1fr"), gap:12 }}>
-              <div>
-                <div style={{ fontFamily:font.body, fontSize:10, color:C.textMuted, textTransform:"uppercase", letterSpacing:"0.07em", margin:"16px 0 8px" }}>Total tareas del mes</div>
-                <div style={{ display:"flex", flexDirection:"column", gap:6 }}>
-                  {topCantidad.map((s,i)=>{
-                    const shareTareas = statsSel.totalTareas>0 ? Math.round((s.total/statsSel.totalTareas)*100) : 0;
-                    return (
-                      <div key={s.lider.id} style={{ display:"flex", alignItems:"center", gap:10, padding:"7px 10px", background:C.surfaceAlt, border:`1px solid ${C.border}`, borderRadius:7 }}>
-                        <div style={{ fontFamily:font.mono, fontSize:11, color:C.textMuted, width:14, flexShrink:0 }}>{i+1}</div>
-                        <div style={{ flex:1, fontFamily:font.body, fontSize:12, color:C.text, fontWeight:600 }}>{s.lider.nombre || "— sin nombre"}</div>
-                        <div style={{ fontFamily:font.body, fontSize:11, color:C.textMuted }}>{s.total} tareas</div>
-                        <Badge color={C.blue} sm>{shareTareas}% del total</Badge>
-                      </div>
-                    );
-                  })}
-                </div>
+          {modo==="periodo" && <div style={{ display:"inline-flex", alignItems:"center", gap:6, fontFamily:font.body, fontSize:12, color:C.textMuted, flexWrap:"wrap" }}>
+            Desde <select value={desde} onChange={e=>setDesde(e.target.value)} style={selStyle}>{opcionesMes}</select>
+            hasta <select value={hasta} onChange={e=>setHasta(e.target.value)} style={selStyle}>{opcionesMes}</select>
+          </div>}
+          {modo==="mes" && <span style={{ fontFamily:font.body, fontSize:11.5, color:C.textMuted }}>El mes se cambia arriba, con ‹ ›</span>}
+          {varios && <span style={{ fontFamily:font.body, fontSize:11.5, color:C.textMuted }}>{porMes.length} meses · {nCong} congelado{nCong===1?"":"s"}</span>}
+        </div>
+
+        {/* Sesiones · Cumplimiento · A tiempo */}
+        <div style={{ display:"grid", gridTemplateColumns:isMobile?"1fr":"1fr 1.2fr 1.2fr", gap:10, marginBottom:16 }}>
+          <div style={caja}>
+            <div style={etiqueta}>Sesiones</div>
+            <div style={{ fontFamily:font.mono, fontSize:28, fontWeight:700, color:C.text, lineHeight:1.15 }}>{tot.sesiones}<span style={{ fontSize:16, color:C.textMuted }}>/{tot.totalMartes}</span></div>
+            {varios ? (
+              <div style={{ display:"flex", gap:10, marginTop:8, overflowX:"auto", paddingBottom:2 }}>
+                {porMes.map(x=>(
+                  <div key={jiMesKey(x.anio,x.mes)} title={`${MESES_NOMBRE[x.mes]} ${x.anio}: ${x.s.sesiones} de ${x.s.totalMartes} martes`} style={{ textAlign:"center", flexShrink:0 }}>
+                    <div style={{ display:"flex", gap:2 }}>{x.dias.map(d=><span key={d.d} style={{ width:6, height:15, borderRadius:2, boxSizing:"border-box", background:d.hecho?C.blue:"transparent", border:d.hecho?`1px solid ${C.blue}`:`1px ${d.futuro?"solid":"dashed"} ${d.futuro?C.border:C.textMuted}` }}/>)}</div>
+                    <div style={{ fontFamily:font.body, fontSize:9.5, color:C.textMuted, marginTop:3 }}>{corto(x.mes)}</div>
+                  </div>
+                ))}
               </div>
-              <div>
-                <div style={{ fontFamily:font.body, fontSize:10, color:C.textMuted, textTransform:"uppercase", letterSpacing:"0.07em", margin:"16px 0 8px" }}>Porcentaje cumplimiento</div>
-                <div style={{ display:"flex", flexDirection:"column", gap:6 }}>
-                  {topCumplimiento.map((s,i)=>(
-                    <div key={s.lider.id} style={{ display:"flex", alignItems:"center", gap:10, padding:"7px 10px", background:C.surfaceAlt, border:`1px solid ${C.border}`, borderRadius:7 }}>
-                      <div style={{ fontFamily:font.mono, fontSize:11, color:C.textMuted, width:14, flexShrink:0 }}>{i+1}</div>
-                      <div style={{ flex:1, fontFamily:font.body, fontSize:12, color:C.text, fontWeight:600 }}>{s.lider.nombre || "— sin nombre"}</div>
-                      <div style={{ fontFamily:font.body, fontSize:11, color:C.textMuted }}>{s.completadas} de {s.totalCerradas}</div>
-                      {s.pctATiempo!==undefined && s.pctATiempo!==s.pct && <span style={{ fontFamily:font.body, fontSize:10, color:C.textMuted }} title="De lo cumplido, cuánto fue sin reabrirse después de vencido">({s.pctATiempo===null?"—":`${s.pctATiempo}%`} a tiempo)</span>}
-                      <Badge color={C.blue} intensity={intensidadPct(s.pct)} sm>{s.pct===null?"Sin cierres aún":`${s.pct}% cumplido`}</Badge>
-                    </div>
-                  ))}
-                </div>
+            ) : (
+              <div style={{ display:"flex", gap:6, marginTop:8, flexWrap:"wrap" }}>
+                {(porMes[0]?.dias||[]).map(d=>(
+                  <span key={d.d} title={d.hecho?"Con checklist":d.futuro?"Todavía no llega":"Sin checklist"} style={{ width:24, height:24, borderRadius:7, boxSizing:"border-box", display:"grid", placeItems:"center", fontFamily:font.mono, fontSize:10.5, fontWeight:700, background:d.hecho?C.blue:"#fff", color:d.hecho?"#fff":C.textMuted, border:d.hecho?"none":`1.5px ${d.futuro?"solid":"dashed"} ${d.futuro?C.border:C.textMuted}` }}>{Number(d.d.slice(8))}</span>
+                ))}
               </div>
-              {hayDatoATiempo && (
-                <div>
-                  <div style={{ fontFamily:font.body, fontSize:10, color:C.textMuted, textTransform:"uppercase", letterSpacing:"0.07em", margin:"16px 0 8px" }} title="Ordenado de quien más se atrasa a quien menos — de lo cumplido, cuánto NO tuvo que reabrirse después de vencido">Cumplimiento a tiempo</div>
-                  <div style={{ display:"flex", flexDirection:"column", gap:6 }}>
-                    {topATiempo.map((s,i)=>(
-                      <div key={s.lider.id} style={{ display:"flex", alignItems:"center", gap:10, padding:"7px 10px", background:C.surfaceAlt, border:`1px solid ${C.border}`, borderRadius:7 }}>
-                        <div style={{ fontFamily:font.mono, fontSize:11, color:C.textMuted, width:14, flexShrink:0 }}>{i+1}</div>
-                        <div style={{ flex:1, fontFamily:font.body, fontSize:12, color:C.text, fontWeight:600 }}>{s.lider.nombre || "— sin nombre"}</div>
-                        <div style={{ fontFamily:font.body, fontSize:11, color:C.textMuted }}>{s.completadasATiempo??0} de {s.totalCerradas}</div>
-                        <Badge color={C.blue} intensity={intensidadPct(s.pctATiempo)} sm>{s.pctATiempo===null||s.pctATiempo===undefined?"Sin cierres aún":`${s.pctATiempo}% a tiempo`}</Badge>
-                      </div>
-                    ))}
+            )}
+            <div style={{ fontFamily:font.body, fontSize:10.5, color:C.textMuted, marginTop:6 }}>martes con checklist {palabraPeriodo}</div>
+          </div>
+          <div style={{ ...caja, display:"flex", alignItems:"center", gap:14 }}>
+            <JiAnillo pct={pct} color={C.blue} size={isMobile?64:74}/>
+            <div style={{ minWidth:0 }}>
+              <div style={etiqueta}>Cumplimiento</div>
+              <div style={{ fontFamily:font.body, fontSize:15, fontWeight:600, color:C.text, marginTop:4 }}>{tot.totalCerradas ? `${tot.completadas} de ${tot.totalCerradas} cerradas` : "Sin cierres aún"}</div>
+              <div style={{ fontFamily:font.body, fontSize:11.5, color:C.textMuted, marginTop:3 }}>{tot.totalTareas} tarea{tot.totalTareas===1?"":"s"} {palabraPeriodo}{tot.activas>0?` · ${tot.activas} activa${tot.activas===1?"":"s"}, aún no cuenta${tot.activas===1?"":"n"}`:""}</div>
+            </div>
+          </div>
+          <div style={{ ...caja, display:"flex", alignItems:"center", gap:14 }} title="De lo cerrado, cuánto se cumplió sin haber tenido que reabrirse después de vencido.">
+            <JiAnillo pct={pctT} color={JI_A_TIEMPO} size={isMobile?64:74}/>
+            <div style={{ minWidth:0 }}>
+              <div style={etiqueta}>A tiempo</div>
+              <div style={{ fontFamily:font.body, fontSize:15, fontWeight:600, color:C.text, marginTop:4 }}>{tot.cerradasConTiempo ? `${tot.aTiempo} sin reabrirse` : tot.totalCerradas ? "Sin dato" : "Sin cierres aún"}</div>
+              <div style={{ fontFamily:font.body, fontSize:11.5, color:C.textMuted, marginTop:3 }}>{tot.cerradasConTiempo ? (()=>{ const n = tot.completadasConTiempo - tot.aTiempo; return n>0 ? `${n} se cumplieron después de correrles la fecha` : "ninguna tuvo que correrse de fecha"; })() : tot.totalCerradas ? "esa foto no lo guardó" : "todavía no hay tareas cerradas"}</div>
+            </div>
+          </div>
+        </div>
+
+        {/* Mes a mes */}
+        {varios && (<>
+          <div style={{ display:"flex", justifyContent:"space-between", alignItems:"baseline", gap:8, flexWrap:"wrap" }}>
+            <div style={etiqueta}>Mes a mes</div>
+            <div style={{ fontFamily:font.body, fontSize:11, color:C.textMuted, display:"flex", gap:10, alignItems:"center" }}>
+              <span><b style={{ display:"inline-block", width:9, height:9, borderRadius:2, background:C.blue, marginRight:4 }}/>Cumplimiento</span>
+              <span><b style={{ display:"inline-block", width:9, height:9, borderRadius:2, background:JI_A_TIEMPO, marginRight:4 }}/>A tiempo</span>
+              {!isMobile && <span>· toca un mes para abrirlo</span>}
+            </div>
+          </div>
+          <div style={{ ...caja, display:"flex", gap:6, padding:"24px 10px 10px", margin:"8px 0 16px", overflowX:"auto" }}>
+            {porMes.map(x=>{
+              const p = x.s.pct, t = x.s.pctATiempo;
+              const col = (v, c) => <div style={{ width:isMobile?16:22, height:80, display:"flex", alignItems:"flex-end", position:"relative" }}>
+                <div style={{ width:"100%", height:`${v||0}%`, minHeight:v===null||v===undefined?0:2, background:c, borderRadius:"5px 5px 2px 2px" }}/>
+                <span style={{ position:"absolute", bottom:`calc(${v||0}% + 2px)`, left:"50%", transform:"translateX(-50%)", fontFamily:font.mono, fontSize:9.5, fontWeight:700, color:C.text, whiteSpace:"nowrap" }}>{v===null||v===undefined?"—":v}</span>
+              </div>;
+              return (
+                <button key={jiMesKey(x.anio,x.mes)} onClick={()=>{ setModo("mes"); onElegirMes?.(x.anio, x.mes); }} title={`Abrir ${MESES_NOMBRE[x.mes]} ${x.anio}`} style={{ flex:1, minWidth:isMobile?48:58, display:"flex", flexDirection:"column", alignItems:"center", gap:4, background:"none", border:"none", cursor:"pointer", padding:"0 2px", borderRadius:8 }}>
+                  <div style={{ display:"flex", alignItems:"flex-end", gap:4 }}>{col(p, C.blue)}{col(t, JI_A_TIEMPO)}</div>
+                  <div style={{ fontFamily:font.body, fontSize:12, fontWeight:600, color:C.text, textTransform:"capitalize" }}>{corto(x.mes)}{porMes.some(y=>y.anio!==x.anio) ? ` ${String(x.anio).slice(2)}` : ""}{x.cong ? " 🔒" : ""}</div>
+                  <div style={{ fontFamily:font.body, fontSize:10.5, color:C.textMuted }}>{x.s.totalTareas} tareas</div>
+                </button>
+              );
+            })}
+          </div>
+        </>)}
+
+        {/* Tareas del periodo + tabla por líder */}
+        {filas.length===0 ? (
+          <div style={{ textAlign:"center", padding:"14px 0 4px", fontFamily:font.body, fontSize:12.5, color:C.textMuted }}>Todavía no hay tareas en este periodo.</div>
+        ) : (<>
+          <div style={{ display:"flex", justifyContent:"space-between", alignItems:"baseline" }}>
+            <div style={etiqueta}>Tareas {palabraPeriodo}</div>
+            <div style={{ fontFamily:font.body, fontSize:11.5, color:C.textMuted }}>{sumaTareas} tareas</div>
+          </div>
+          {sumaTareas>0 && <div style={{ display:"flex", height:isMobile?26:30, borderRadius:10, overflow:"hidden", margin:"8px 0 16px" }}>
+            {porTareas.filter(r=>r.total>0).map((r,i)=>{ const w = r.total/sumaTareas*100; const claro = i>=4; return (
+              <div key={r.id} title={`${r.nombre}: ${r.total} tareas (${Math.round(w)}%)`} style={{ width:`${w}%`, background:tono.get(r.id), color:claro?C.goldDark:"#fff", display:"flex", alignItems:"center", justifyContent:"center", fontFamily:font.body, fontSize:11, fontWeight:600, whiteSpace:"nowrap", overflow:"hidden", padding:"0 4px", transition:"width .5s ease" }}>{w>=(isMobile?16:10) ? `${r.nombre.split(" ")[0]} · ${r.total}` : r.total}</div>
+            ); })}
+          </div>}
+
+          {isMobile ? (
+            <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
+              <div style={{ display:"flex", gap:6, flexWrap:"wrap", fontFamily:font.body, fontSize:11, color:C.textMuted, alignItems:"center" }}>Ordenar:
+                {[["tareas","Tareas"],["pct","Cumplimiento"],["tiempo","A tiempo"],["lider","Nombre"]].map(([k,t])=><button key={k} onClick={()=>setOrden(k)} style={{ border:`1px solid ${orden===k?C.blue:C.border}`, background:orden===k?C.blueDim:"#fff", color:orden===k?C.blue:C.textSub, borderRadius:99, padding:"3px 9px", fontFamily:font.body, fontSize:11, fontWeight:600, cursor:"pointer" }}>{t}</button>)}
+              </div>
+              {ordenadas.map(r=>(
+                <div key={r.id} onClick={modo==="mes" && onElegirLider ? ()=>onElegirLider(r.id) : undefined} style={{ border:`1px solid ${C.border}`, borderRadius:12, padding:"10px 12px", background:"#fff", cursor:modo==="mes"&&onElegirLider?"pointer":"default" }}>
+                  <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:8 }}>
+                    {chipPersona(r, 26)}
+                    <b style={{ flex:1, minWidth:0, fontFamily:font.body, fontSize:13, fontWeight:600, color:C.text, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{r.nombre}</b>
+                    <span style={{ width:10, height:10, borderRadius:3, background:tono.get(r.id), flexShrink:0 }}/>
+                    <span style={{ fontFamily:font.mono, fontSize:12, color:C.text }}><b>{r.total}</b> <span style={{ color:C.textMuted }}>· {sumaTareas?Math.round(r.total/sumaTareas*100):0}%</span></span>
+                  </div>
+                  <div style={{ display:"grid", gridTemplateColumns:"86px 1fr", gap:"6px 8px", alignItems:"center", fontFamily:font.body, fontSize:11, color:C.textMuted }}>
+                    <span>Cumplimiento</span><JiBarra pct={r.pct} color={C.blue} n={r.completadas} d={r.totalCerradas} isMobile/>
+                    <span>A tiempo</span><JiBarra pct={r.pctT} color={JI_A_TIEMPO} n={r.aTiempo} d={r.cerradasConTiempo} isMobile/>
                   </div>
                 </div>
-              )}
+              ))}
             </div>
+          ) : (
+            <table style={{ width:"100%", borderCollapse:"collapse", fontFamily:font.body, fontSize:13 }}>
+              <thead><tr>{encabezado("lider","Líder","26%")}{encabezado("tareas","Tareas","17%")}{encabezado("pct","Cumplimiento")}{encabezado("tiempo","A tiempo")}</tr></thead>
+              <tbody>
+                {ordenadas.map(r=>(
+                  <tr key={r.id} onClick={modo==="mes" && onElegirLider ? ()=>onElegirLider(r.id) : undefined} title={modo==="mes" && onElegirLider ? `Ver las tareas de ${r.nombre}` : undefined} style={{ cursor:modo==="mes"&&onElegirLider?"pointer":"default" }}>
+                    <td style={{ padding:"9px 10px", borderTop:`1px solid ${C.border}` }}><div style={{ display:"flex", alignItems:"center", gap:10 }}>{chipPersona(r, 28)}<span style={{ fontWeight:600, color:C.text }}>{r.nombre}</span></div></td>
+                    <td style={{ padding:"9px 10px", borderTop:`1px solid ${C.border}` }}><div style={{ display:"flex", alignItems:"center", gap:8, fontFamily:font.mono, fontSize:12.5, color:C.text, whiteSpace:"nowrap" }}><span style={{ width:11, height:11, borderRadius:3, background:tono.get(r.id), flexShrink:0 }}/><b>{r.total}</b> tarea{r.total===1?"":"s"} <span style={{ color:C.textMuted }}>· {sumaTareas?Math.round(r.total/sumaTareas*100):0}%</span></div></td>
+                    <td style={{ padding:"9px 10px", borderTop:`1px solid ${C.border}` }}><JiBarra pct={r.pct} color={C.blue} n={r.completadas} d={r.totalCerradas}/></td>
+                    <td style={{ padding:"9px 10px", borderTop:`1px solid ${C.border}` }}><JiBarra pct={r.pctT} color={JI_A_TIEMPO} n={r.aTiempo} d={r.cerradasConTiempo}/></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           )}
-        </Card>
-      )}
-
-      <Card p="0">
-        <div style={{ padding:"14px 16px", borderBottom:`1px solid ${C.border}`, fontFamily:font.body, fontSize:13, fontWeight:700, color:C.text }}>Historial por mes</div>
-        {meses.map(({ anio, mes }, idx) => {
-          const monitor = getMonitorDeMes(lideres, anio, mes);
-          const congelado = congeladoDeMes(congelados, anio, mes);
-          const s = congelado ? statsDesdeCongelado(congelado) : statsDelMes(compromisos, anio, mes);
-          const elegido = embebido && seleccionado && seleccionado.anio===anio && seleccionado.mes===mes;
-          return (
-            <div key={`${anio}-${mes}`} onClick={embebido && onElegirMes ? ()=>onElegirMes(anio, mes) : undefined} title={embebido && onElegirMes ? "Ver este mes" : undefined} style={{ display:"flex", alignItems:"center", gap:12, padding:"12px 16px", borderBottom:idx<meses.length-1?`1px solid ${C.border}`:"none", flexWrap:"wrap", cursor:embebido && onElegirMes ? "pointer" : "default", background:elegido?C.surfaceHover:"transparent" }}>
-              <div style={{ minWidth:120 }}>
-                <div style={{ fontFamily:font.body, fontSize:12, fontWeight:600, color:C.text }}>{MESES[mes]} {anio}{congelado && " 🔒"}</div>
-                <div style={{ fontFamily:font.body, fontSize:11, color:C.textMuted }}>{monitor ? (monitor.nombre || "— sin nombre") : "—"}</div>
-              </div>
-              <div style={{ flex:1, minWidth:160, display:"flex", gap:8, flexWrap:"wrap" }}>
-                <Badge color={s.sesiones>=s.totalMartes?C.green:C.amber} sm>{s.sesiones}/{s.totalMartes} sesiones</Badge>
-                <Badge color={C.blue} intensity={intensidadPct(s.pct)} sm>{s.pct===null?"Sin tareas registradas":`${s.pct}% cumplido`}</Badge>
-                {s.pctATiempo!==undefined && s.pctATiempo!==s.pct && <Badge color={C.textMuted} sm title="De lo cumplido, sin haberse reabierto después de vencido">{s.pctATiempo===null?"—":`${s.pctATiempo}%`} a tiempo</Badge>}
-              </div>
-            </div>
-          );
-        })}
+          <div style={{ fontFamily:font.body, fontSize:11, color:C.textMuted, marginTop:10 }}>{isMobile ? "" : "Toca el encabezado de una columna para ordenar por ella"}{modo==="mes" && onElegirLider ? `${isMobile?"Toca":" · toca"} a una persona para ver sus tareas del mes.` : isMobile ? "" : "."}</div>
+        </>)}
       </Card>
     </div>
   );
