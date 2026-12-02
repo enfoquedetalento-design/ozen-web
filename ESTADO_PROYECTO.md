@@ -1398,6 +1398,28 @@ Pedido de Santiago: poder reabrir una tarea que todavía no está vencida, a una
   Preguntas (las más falladas y el error más común). La tienda de cada persona sale de los turnos
   (donde más turnos tuvo en 60 días). Sin tablas nuevas.
 
+## La Junta — check doble y "a tiempo" con autorreporte (1 dic 2026; en `staging`, falta probar)
+
+Problema (Santiago): si el Monitor no hace la reunión, las tareas de todos se vencen por culpa suya;
+pero si "Marcar como realizada" cuenta a tiempo, ¿para qué se vencen?
+- **Regla nueva** (`cerradaTardeSinAutorreporte`, dentro de `cumplidaATiempo`): una tarea marcada
+  cumplida DESPUÉS del domingo de su plazo cuenta a tiempo SOLO si su responsable la autorreportó
+  antes de ese domingo (`autorreportado_en`); si no, cumplida pero NO a tiempo. "Cumplimiento" no
+  cambia; solo "A tiempo". La falla del Monitor se ve en "Sesiones hechas". Misma regla en
+  `scripts/congelar-mes-junta.js` y en `congelar_mes_junta()` (`sql/junta_a_tiempo_autorreporte.sql`,
+  incluye también la regla del 22 nov; correr en staging y producción antes de subir a main).
+- **Check estilo WhatsApp** (`CheckWhatsApp`, decisión de Santiago; se probó y descartó un cuadro
+  partido en diagonal): un solo cuadro. Vacío = pendiente · ✓ azul = "ya la hice" (autorreporte) ·
+  ✓✓ verde = check final del Monitor (el que cuenta) · ✕ ámbar = vencida. El ✓ lo pone/quita quien
+  tenga `junta.tareas.autorreportar` (responsable "si es su tarea"; master si se lo dan en el tablero
+  de Permisos — de código no lo tiene), aunque sea el Monitor. Quien puede las dos cosas ve un menú
+  para elegir. Leyenda debajo de los filtros.
+- **"Marcar como realizada"** avisa cómo va a contar; si hubo autorreporte a tiempo dice quién y cuándo
+  y pide confirmar solo si se verificó en la reunión que sí se hizo (si no, "Reabrir a una nueva fecha").
+- Riesgo de autorreporte falso (alguien marca ✓ sin haberla hecho y la termina antes de la siguiente
+  reunión): se habló de pedir prueba al autorreportar y de que el Monitor eligiera "a tiempo / tarde";
+  Santiago decidió CONFIAR (1 dic 2026) — no se construyó.
+
 ## Pendiente / roadmap operativo (registro de asistencia)
 
 - Reportes / exportar a Excel.

@@ -312,7 +312,18 @@ const mesDeCierre = (t) => {
 // (sql/junta_reapertura_anticipada.sql) — si se cambia aquí, hay que cambiarla allá.
 const tuvoReaperturaTardia = (t) => (t.reaperturas||[]).some(r => r.anticipada===true || (r.fecha_anterior && r.en && fmt(new Date(r.en)) > domingoDeLaSemana(r.fecha_anterior)));
 // Cumplida "a tiempo" = cumplida Y nunca tuvo que reabrirse después de estar vencida.
-const cumplidaATiempo = (t) => !!t.completado && !tuvoReaperturaTardia(t);
+// Cerrada tarde sin autorreporte (1 dic 2026, decisión de Santiago): la tarea se marcó cumplida DESPUÉS
+// del domingo de su plazo (p. ej. con "Marcar como realizada" porque no hubo reunión) y su responsable
+// NO la había autorreportado antes de ese domingo → cuenta cumplida pero NO a tiempo. Si sí la había
+// autorreportado a tiempo, cuenta a tiempo: el líder cumplió, lo que faltó fue la reunión (eso se le
+// mide al Monitor en "Sesiones hechas"). MISMA REGLA en scripts/congelar-mes-junta.js y en
+// congelar_mes_junta() de Supabase (sql/junta_a_tiempo_autorreporte.sql).
+const cerradaTardeSinAutorreporte = (t) => {
+  if (!t.completado || !t.completado_en || !t.fecha_estimada) return false;
+  const limite = domingoDeLaSemana(t.fecha_estimada);
+  return fmt(new Date(t.completado_en)) > limite && !(t.autorreportado_en && fmt(new Date(t.autorreportado_en)) <= limite);
+};
+const cumplidaATiempo = (t) => !!t.completado && !tuvoReaperturaTardia(t) && !cerradaTardeSinAutorreporte(t);
 // Indicadores de un mes: sesiones registradas (martes con al menos una tarea) y % de tareas completadas.
 // "Sesiones" y "tareas asignadas" se cuentan por `semana` (cuántas reuniones hubo y cuántas tareas
 // salieron de ellas ese mes) — eso no cambió. El % de cumplimiento, en cambio, se calcula sobre las
@@ -5284,6 +5295,45 @@ function JuntaNuevaTareaForm({ lideres, setCompromisos, isMobile, onGuardada, on
 }
 
 // ── SCREEN: Junta Admin — Seguimiento semanal (checklist) ───────────────────
+// Check de las tareas de la Junta, estilo WhatsApp (1 dic 2026, decisión de Santiago): un solo cuadro.
+//   vacío = pendiente · ✓ azul = "ya la hice" (autorreporte del responsable, queda con fecha y hora)
+//   ✓✓ verde = check final del Monitor (el único que cuenta en Indicadores) · ✕ ámbar = vencida.
+// Cada quien toca lo suyo: el responsable pone o quita su ✓; el Monitor da el ✓✓. Quien puede hacer las
+// dos cosas (p. ej. master con el permiso de autorreporte) ve un menú pequeño para elegir.
+function CheckWhatsApp({ auto, final, vencida, onAuto, onFinal, tituloAuto, tituloFinal, size=26 }) {
+  const [menu, setMenu] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!menu) return;
+    const cerrar = (e) => { if (ref.current && !ref.current.contains(e.target)) setMenu(false); };
+    document.addEventListener("pointerdown", cerrar);
+    return () => document.removeEventListener("pointerdown", cerrar);
+  }, [menu]);
+  const color = final ? C.green : vencida ? C.amber : auto ? C.blue : C.textMuted;
+  const tocar = () => { if (onAuto && onFinal) setMenu(m=>!m); else if (onFinal) onFinal(); else if (onAuto) onAuto(); };
+  const activo = !!(onAuto || onFinal);
+  const titulo = onAuto && onFinal ? "Elegir: ✓ ya la hizo o ✓✓ check final" : onFinal ? tituloFinal : onAuto ? tituloAuto : (final ? tituloFinal : auto ? tituloAuto : tituloFinal);
+  const opcion = (marca, colorMarca, texto, accion) => (
+    <button type="button" onClick={()=>{ setMenu(false); accion(); }} style={{ display:"flex", alignItems:"center", gap:10, width:"100%", padding:"8px 10px", border:"none", borderRadius:8, background:"none", cursor:"pointer", fontFamily:font.body, fontSize:13, color:C.text, textAlign:"left", whiteSpace:"nowrap" }}>
+      <span style={{ width:22, color:colorMarca, fontWeight:800, letterSpacing:marca.length>1?-4:0 }}>{marca}</span>{texto}
+    </button>
+  );
+  return (
+    <span ref={ref} style={{ position:"relative", display:"inline-flex", flexShrink:0 }}>
+      <button type="button" onClick={activo ? tocar : undefined} disabled={!activo} title={titulo} aria-label={titulo}
+        style={{ width:size, height:size, borderRadius:7, border:`2px solid ${color}`, background:final?C.green:"#fff", color:final?"#fff":color, cursor:activo?"pointer":"default", display:"grid", placeItems:"center", padding:0, boxSizing:"border-box", fontFamily:font.body, fontWeight:800, fontSize:Math.round(size*(final?0.46:0.56)), lineHeight:1, letterSpacing:final?-Math.round(size*0.2):0, paddingRight:final?Math.round(size*0.2):0, transition:"background .2s ease, border-color .2s ease" }}>
+        {final ? "✓✓" : vencida ? "✕" : auto ? "✓" : ""}
+      </button>
+      {menu && (
+        <span style={{ position:"absolute", top:size+6, left:0, zIndex:40, background:"#fff", border:`1px solid ${C.border}`, borderRadius:10, padding:4, boxShadow:"0 12px 30px -10px rgba(26,59,82,0.35)", display:"grid", gap:2, minWidth:230 }}>
+          {opcion("✓", C.blue, auto ? "Quitar ✓ (ya la hizo)" : "Ya la hizo (autorreporte)", onAuto)}
+          {opcion("✓✓", C.green, final ? "Quitar el check final" : "Check final (cuenta)", onFinal)}
+        </span>
+      )}
+    </span>
+  );
+}
+
 // Desde el 22 nov 2026 es la pantalla principal de La Junta: arriba un solo selector de mes, los
 // Indicadores compactos (siempre visibles, para la supervisión) y abajo el selector Tareas ·
 // Acuerdos. Las tareas van en una sola lista seguida (sin agrupar por semana) y ya no hay filtro de
@@ -5438,7 +5488,9 @@ function JuntaSeguimientoScreen({ user, lideres, compromisos, setCompromisos, ac
   // en que se cerró (mesDeCierre usa completado_en). Si el mes en que venció ya se congeló, esa foto
   // no cambia — ahí sigue como vencida, a propósito: no hacer la reunión es falla del equipo.
   const marcarRealizadaVencida = async (g) => {
-    if (!await confirmar("¿Marcar esta tarea como realizada?\n\nQueda cumplida hoy, sin reabrirla.")) return;
+    const b0 = g[0], limite = b0.fecha_estimada ? domingoDeLaSemana(b0.fecha_estimada) : null;
+    const autoATiempo = g.every(m => m.autorreportado_en && limite && fmt(new Date(m.autorreportado_en)) <= limite);
+    if (!await confirmar(`¿Marcar esta tarea como realizada?\n\nQueda cumplida hoy, sin reabrirla. ${autoATiempo ? `${b0.autorreportado_por||"Su responsable"} la autorreportó el ${fmtFechaHora(b0.autorreportado_en)}, antes del plazo, así que cuenta A TIEMPO.\n\nConfírmala solo si verificaste en la reunión que de verdad se hizo. Si no se hizo, cancela y usa "Reabrir a una nueva fecha".` : "Nadie la autorreportó antes del plazo, así que cuenta cumplida pero NO a tiempo."}`)) return;
     const ahora = new Date().toISOString();
     g.forEach(m => actualizar(m.id, { completado:true, completado_en:ahora, completado_por:user.name }));
   };
@@ -5538,6 +5590,9 @@ function JuntaSeguimientoScreen({ user, lideres, compromisos, setCompromisos, ac
             <button onClick={()=>setVistaEstado("vencidas")} style={{ ...selectStyle, borderRadius:8, background:vistaEstado==="vencidas"?"#fff":C.surfaceHover, color:vistaEstado==="vencidas"?C.goldDark:C.textSub, border:"none", boxShadow:vistaEstado==="vencidas"?"0 1px 2px rgba(26,59,82,0.15)":"none", cursor:"pointer", fontWeight:600 }}>Vencidas ({gruposVencidos.length})</button>
           </div>
         </div>
+        <div style={{ display:"flex", alignItems:"center", gap:8, marginTop:8, paddingTop:8, borderTop:`1px solid ${C.border}`, fontFamily:font.body, fontSize:11, color:C.textSub, lineHeight:1.35 }}>
+          <span><b style={{ color:C.blue }}>✓</b> = "ya la hice" (lo marca el responsable apenas la termina) · <b style={{ color:C.green, letterSpacing:-3 }}>✓✓</b> = confirmada por el Monitor en la reunión (es la que cuenta).</span>
+        </div>
         {!puedeGestionar && !soloLectura && <div style={{ fontFamily:font.body, fontSize:10, color:C.textMuted, marginTop:8 }}>Solo el monitor de turno puede crear tareas nuevas.</div>}
       </Card>
 
@@ -5560,31 +5615,28 @@ function JuntaSeguimientoScreen({ user, lideres, compromisos, setCompromisos, ac
           // El check REAL (cuenta para Indicadores) solo lo puede dar el monitor de turno — si la
           // tarea ya venía autorreportada por su responsable, este mismo clic la confirma.
           const puedeConfirmar = puedeGestionar && (completadoGrupo ? enGracia : !vencida);
-          // Quien no es el monitor, pero sí es responsable de la tarea, puede prender/apagar su
-          // propio "check visual" — es solo un autorreporte, no el check real.
-          const puedeAutorreportar = !puedeGestionar && !completadoGrupo && !vencida && puede(user, "junta.tareas.autorreportar", { suTarea:esTareaDelUsuario(g) });
-          const puedeMarcar = puedeConfirmar || puedeAutorreportar;
+          // Mitad de arriba del check doble (1 dic 2026): el autorreporte. Lo puede tocar quien tenga el
+          // permiso de autorreportar (el responsable "si es su tarea"; master si se lo dan en Permisos),
+          // sea o no el Monitor — antes el Monitor/master no podían. Solo mientras la tarea siga activa.
+          const puedeAutorreportar = !completadoGrupo && !vencida && puede(user, "junta.tareas.autorreportar", { suTarea:esTareaDelUsuario(g) });
+          // ¿Tiene marcado el autorreporte? (se ve aunque ya esté confirmada)
+          const autoMarcado = g.every(m=>m.autorreportado);
           const expandida = expandidas.has(compartida ? base.grupo_id : base.id);
           const toggleId = compartida ? base.grupo_id : base.id;
-          const marcar = () => {
-            if (puedeConfirmar) actualizarCompletadoGrupo(g, !completadoGrupo);
-            else if (puedeAutorreportar) actualizarAutorreportadoGrupo(g, !autorreportadoGrupo);
-          };
           const nombresLideres = g.map(m=>nombreLider(m.lider_id)).join(", ");
-          // Mensaje del check según quién está viendo y en qué estado quedó — mismo botón para
-          // autorreportar (responsable) y confirmar (monitor), así que el texto es el que explica
-          // qué hace el clic en cada caso.
+          // Texto de cada mitad del check doble, según quién mira y en qué estado está.
+          const tituloAuto = puedeAutorreportar
+            ? (autoMarcado ? "Ya marcaste que la hiciste — clic para quitarlo" : "Ya la hice: márcalo apenas la termines. Queda con fecha y hora; si la reunión no se hace, esto hace que cuente a tiempo.")
+            : autoMarcado
+            ? `Autorreportada por ${base.autorreportado_por||"—"} el ${fmtFechaHora(base.autorreportado_en)}`
+            : "Autorreporte (\"ya la hice\"): lo marca el responsable de la tarea";
           const checkTitle = completadoGrupo
             ? (enGracia ? "Marcada como hecha — se puede desmarcar unos minutos más" : "Ya marcada como hecha — no se puede desmarcar")
             : vencida
             ? (autorreportadoGrupo ? `Vencida — ${base.autorreportado_por} la había autorreportado, pero no se confirmó a tiempo. Usa "Marcar como realizada" o "Reabrir a una nueva fecha".` : "Vencida — ya pasó el plazo. Si se hizo a tiempo usa \"Marcar como realizada\"; si no, \"Reabrir a una nueva fecha\".")
             : puedeConfirmar
-            ? (autorreportadoGrupo ? `Autorreportada por ${base.autorreportado_por} — clic para confirmarla` : "Marcar como hecha")
-            : puedeAutorreportar
-            ? (autorreportadoGrupo ? "Ya la marcaste — falta que el monitor la confirme. Clic para quitar tu marca." : "Marca aquí cuando ya la hiciste — el monitor debe confirmarla para que cuente en Indicadores.")
-            : autorreportadoGrupo
-            ? `Autorreportada por ${base.autorreportado_por} — falta que el monitor la confirme`
-            : "Solo el monitor de turno (o el responsable de la tarea) puede marcarla";
+            ? (autorreportadoGrupo ? `Autorreportada por ${base.autorreportado_por} — clic para dar el check final` : "Check final: marcar como hecha")
+            : "Check final: lo da el Monitor de turno en la reunión — es el que cuenta en Indicadores";
           return (
             <Fragment key={toggleId}>
             <div style={{ padding:"12px 16px", background:"#fff", borderRadius:12, border:`1px solid ${C.border}`, borderLeft:`3px solid ${compartida?C.blue:C.border}`, display:"flex", flexDirection:"column", gap:6 }}>
@@ -5624,7 +5676,7 @@ function JuntaSeguimientoScreen({ user, lideres, compromisos, setCompromisos, ac
               )}
               {/* Línea 2: check + tarea (ancho libre) + ver más al final */}
               <div style={{ display:"flex", alignItems:"center", gap:8 }}>
-                <button onClick={puedeMarcar?marcar:undefined} disabled={!puedeMarcar} title={checkTitle} style={{ width:20, height:20, borderRadius:5, border:`2px solid ${completadoGrupo?C.green:vencida?C.amber:autorreportadoGrupo?C.blue:C.border}`, background:completadoGrupo?C.green:autorreportadoGrupo?`${C.blue}30`:"transparent", cursor:puedeMarcar?"pointer":"default", flexShrink:0, display:"flex", alignItems:"center", justifyContent:"center", color:completadoGrupo?"#fff":vencida?C.amber:C.blue, fontSize:11 }}>{completadoGrupo?"✓":vencida?"✕":autorreportadoGrupo?"✓":""}</button>
+                <CheckWhatsApp size={isMobile?30:26} auto={autoMarcado} final={completadoGrupo} vencida={vencida} onAuto={puedeAutorreportar ? ()=>actualizarAutorreportadoGrupo(g, !autoMarcado) : null} onFinal={puedeConfirmar ? ()=>actualizarCompletadoGrupo(g, !completadoGrupo) : null} tituloAuto={tituloAuto} tituloFinal={checkTitle}/>
                 <div style={{ flex:1, minWidth:0, textAlign:"left", fontFamily:font.body, fontSize:13, color:C.text, fontWeight:600, textDecoration:completadoGrupo?"line-through":"none", whiteSpace:expandida?"normal":"nowrap", overflow:expandida?"visible":"hidden", textOverflow:expandida?"clip":"ellipsis", lineHeight:1.5 }} title={!expandida?base.descripcion:undefined}>{base.descripcion}</div>
                 <button onClick={()=>toggleExpandida(toggleId)} style={{ flexShrink:0, background:"none", border:"none", color:C.blue, cursor:"pointer", fontSize:11, fontFamily:font.body, textDecoration:"underline", padding:0 }}>{expandida?"ver menos":"ver más"}</button>
               </div>

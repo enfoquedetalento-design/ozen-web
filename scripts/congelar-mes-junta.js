@@ -50,7 +50,14 @@ const mesDeCierre = (t, todayStr) => {
 // Desde el 22 nov 2026 también cuenta la reapertura ANTICIPADA (`anticipada:true`): una tarea activa a la
 // que se le corrió el plazo. Misma regla que src/App.jsx y congelar_mes_junta() en Supabase.
 const tuvoReaperturaTardia = (t) => (t.reaperturas||[]).some(r => r.anticipada===true || (r.fecha_anterior && r.en && fmt(new Date(r.en)) > domingoDeLaSemana(r.fecha_anterior)));
-const cumplidaATiempo = (t) => !!t.completado && !tuvoReaperturaTardia(t);
+// Cerrada tarde sin autorreporte (1 dic 2026): marcada cumplida después del domingo de su plazo y sin
+// autorreporte antes de ese domingo → no cuenta a tiempo. Misma regla que src/App.jsx y Supabase.
+const cerradaTardeSinAutorreporte = (t) => {
+  if (!t.completado || !t.completado_en || !t.fecha_estimada) return false;
+  const limite = domingoDeLaSemana(t.fecha_estimada);
+  return fmt(new Date(t.completado_en)) > limite && !(t.autorreportado_en && fmt(new Date(t.autorreportado_en)) <= limite);
+};
+const cumplidaATiempo = (t) => !!t.completado && !tuvoReaperturaTardia(t) && !cerradaTardeSinAutorreporte(t);
 const statsDelMes = (compromisos, anio, mes, todayStr) => {
   const martes = martesDelMes(anio, mes);
   const mesStr = `${anio}-${String(mes+1).padStart(2,"0")}`;
