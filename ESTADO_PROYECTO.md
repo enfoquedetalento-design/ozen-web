@@ -1227,6 +1227,54 @@ Pedido de Santiago: el módulo más intuitivo.
     caben (`justifyContent:"safe center"`); colita de la nube en curva (SVG); **campana de avisos**
     (Flexipagos y órdenes de Operaciones) pasó de Registrar a la barra de arriba, junto al perfil
     (`CampanaVentas`; cuenta de tienda: solo la suya; demás: todas las tiendas, con el nombre).
+  - **Aplicar Notacrédito, venta normal (22 nov, caso factura 3321 de Jardín Plaza):** lo ya
+    registrado queda bloqueado (valor, medios, fecha; solo se cambia el tipo) y lo que el cliente paga
+    de más va en "Excedente que paga hoy el cliente" (`ncExc`): renglón aparte producto,
+    `es_original:false`, `fecha_item` = hoy (o la fecha real si master/admin finanzas), que entra a
+    Caja y Métricas de ese día. El N.º de Siigo nuevo SIEMPRE queda en `ventas_ajustes`, vinculado
+    a la factura original (sin excedente → `es_cambio_producto`). Antes había que subir el valor del
+    renglón además de agregar el medio; si no, la plata quedaba en el día de la venta y el N.º se
+    perdía. Lista de ventas: el registro de la factura muestra "3321 · 3351" y el de la Notacrédito
+    "3351 · 3321"; el registro del día de la venta ya no muestra los medios del excedente.
+  - **Historial de ventas de los Excel en Consultas (27 nov):** tabla aparte `ventas_historico`
+    (sql/ventas_historico.sql + 4 partes de datos, que NO van a git) con las ventas de jul 2021 a
+    jul 2026 de los 4 Excel, agrupadas por día/tienda/asesor/tipo/medio con `n` = N.º de ventas.
+    Solo la usa Consultas (`cargarHistorico`, una vez por sesión, no está en FUENTES): hasta el
+    31 jul 2026 manda el Excel y desde el 1 ago 2026 la página (`HISTORICO_CORTE`). No toca ventas,
+    Caja, Lista ni Flexipagos. Nombres unidos con el archivo de Santiago (51 personas; las 3
+    Alejandras separadas por tienda y fecha; ventas de "Edwin y David" repartidas por facturas
+    completas, marcadas `compartida`). "BN SEP" = Flexipago completado; abonos de separado = abonos
+    de Flexipago; F01/F02 = fotograbado; NC y BONO = el cliente pagó con bono → solo Descuentos.
+    Medios desde nov 2024; antes "Sin dato (Excel)". Faltan del Excel: Jardín Plaza abr 2023, jun y
+    jul 2024 (pendientes por si aparecen). Proceso en Python, fuera del repo.
+    Métricas: al elegir un mes anterior a agosto 2026 se ve `MetricasMesHistorico` (ventas, ingreso,
+    N.º, ticket con % vs el mismo mes del año anterior; por tienda y por asesor; sin metas, Caja ni
+    Flexipagos). Llanogrande ya no está en la página: `TIENDAS_SOLO_HISTORICO` / `tiendaHist` la
+    muestran en Consultas y en esos meses de Métricas (botón "(solo Excel)").
+    Consultas · Periodo (27 nov): menú agrupado (Días y semanas · Meses · Años · Otro) con "Últimos 12
+    meses", "Un mes…" (mes + año), "Año pasado", "Un año…" y "Todo el historial" (desde
+    `CONS_INICIO_HISTORIAL` = jul 2021). Comparar "Periodo anterior" con "Un mes…" toma el mes completo anterior.
+  - **#producto en ventas normales y Black Weekend (26 nov):** en Registrar venta, el renglón
+    "Venta" (producto) se llena igual que el Flexipago: un #producto (6 dígitos) y su valor por
+    pieza, "+ Agregar otro producto"; el valor del renglón es la suma (se guarda en
+    `ventas_items.codigos_producto`, el mismo campo del Flexipago). El descuento sigue igual.
+    Corregir factura / Notacrédito Siigo conservan los códigos al reescribir renglones. Promociones:
+    `PROMOCIONES` (hoy Black Weekend 27-30 nov 2026) + columna `ventas.promocion`
+    (sql/ventas_promocion.sql). Botón para marcar en el recibo (solo ventas normales, solo si la fecha
+    está en la promoción); en la tarjeta de la venta "Marcar/Quitar" con permisos de Corregir
+    factura; en la Lista etiqueta + filtro + búsqueda por #producto; en Consultas el campo
+    "Promoción" y las medidas "Piezas vendidas" y "Piezas por venta" (solo cuenta ventas que tienen
+    #producto). Marcar la promoción no cambia ningún número.
+  - **Lista conectada con Métricas y barra de arriba sin montarse (24 nov):** Lista de ventas lleva
+    arriba el selector Lista · Consultas · Caja (`conSelectorLista`; Consultas y Caja llevan a
+    Métricas, según permisos). En computador, `BarraSuperior` usa columnas
+    `minmax(max-content, 1fr)` para que los lados nunca se monten sobre los módulos; si la ventana es
+    angosta, los módulos van con nombre corto y más juntos (`apretado`, <1360 px con "en turno"),
+    sin íconos (<1060 px), y "en turno / en almuerzo" queda solo con el número (`compacto`).
+  - **N.º de Siigo de una Notacrédito nunca repetido (22 nov, regla de Santiago):** en Aplicar
+    Notacrédito, Notacrédito Siigo y Cambio de producto, el N.º nuevo no puede ser igual al de la
+    factura original ni al de otra Notacrédito de esa factura (`avisoNumeroSiigoRepetido`, compara
+    sin espacios ni mayúsculas; al reeditar una Notacrédito, su propio número sí vale).
   - **Consultas: plata que entró vs. venta del Flexipago (22 nov):** tres medidas nuevas en
     Consultas, sin tocar las demás (ni Métricas, Caja o Lista): **Dinero recibido** (igual a Ingreso
     total, salvo que los abonos de Flexipagos ya cerrados cuentan en el día de cada abono y no el
@@ -1349,6 +1397,28 @@ Pedido de Santiago: poder reabrir una tarea que todavía no está vencida, a una
   tienda/estado y descarga CSV), Por persona (avance e historial de quizzes con cada respuesta) y
   Preguntas (las más falladas y el error más común). La tienda de cada persona sale de los turnos
   (donde más turnos tuvo en 60 días). Sin tablas nuevas.
+
+## La Junta — check doble y "a tiempo" con autorreporte (1 dic 2026; en `staging`, falta probar)
+
+Problema (Santiago): si el Monitor no hace la reunión, las tareas de todos se vencen por culpa suya;
+pero si "Marcar como realizada" cuenta a tiempo, ¿para qué se vencen?
+- **Regla nueva** (`cerradaTardeSinAutorreporte`, dentro de `cumplidaATiempo`): una tarea marcada
+  cumplida DESPUÉS del domingo de su plazo cuenta a tiempo SOLO si su responsable la autorreportó
+  antes de ese domingo (`autorreportado_en`); si no, cumplida pero NO a tiempo. "Cumplimiento" no
+  cambia; solo "A tiempo". La falla del Monitor se ve en "Sesiones hechas". Misma regla en
+  `scripts/congelar-mes-junta.js` y en `congelar_mes_junta()` (`sql/junta_a_tiempo_autorreporte.sql`,
+  incluye también la regla del 22 nov; correr en staging y producción antes de subir a main).
+- **Check estilo WhatsApp** (`CheckWhatsApp`, decisión de Santiago; se probó y descartó un cuadro
+  partido en diagonal): un solo cuadro. Vacío = pendiente · ✓ azul = "ya la hice" (autorreporte) ·
+  ✓✓ verde = check final del Monitor (el que cuenta) · ✕ ámbar = vencida. El ✓ lo pone/quita quien
+  tenga `junta.tareas.autorreportar` (responsable "si es su tarea"; master si se lo dan en el tablero
+  de Permisos — de código no lo tiene), aunque sea el Monitor. Quien puede las dos cosas ve un menú
+  para elegir. Leyenda debajo de los filtros.
+- **"Marcar como realizada"** avisa cómo va a contar; si hubo autorreporte a tiempo dice quién y cuándo
+  y pide confirmar solo si se verificó en la reunión que sí se hizo (si no, "Reabrir a una nueva fecha").
+- Riesgo de autorreporte falso (alguien marca ✓ sin haberla hecho y la termina antes de la siguiente
+  reunión): se habló de pedir prueba al autorreportar y de que el Monitor eligiera "a tiempo / tarde";
+  Santiago decidió CONFIAR (1 dic 2026) — no se construyó.
 
 ## Pendiente / roadmap operativo (registro de asistencia)
 
