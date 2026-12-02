@@ -5592,9 +5592,6 @@ function JuntaSeguimientoScreen({ user, lideres, compromisos, setCompromisos, ac
             <button onClick={()=>setVistaEstado("vencidas")} style={{ ...selectStyle, borderRadius:8, background:vistaEstado==="vencidas"?"#fff":C.surfaceHover, color:vistaEstado==="vencidas"?C.goldDark:C.textSub, border:"none", boxShadow:vistaEstado==="vencidas"?"0 1px 2px rgba(26,59,82,0.15)":"none", cursor:"pointer", fontWeight:600 }}>Vencidas ({gruposVencidos.length})</button>
           </div>
         </div>
-        <div style={{ display:"flex", alignItems:"center", gap:8, marginTop:8, paddingTop:8, borderTop:`1px solid ${C.border}`, fontFamily:font.body, fontSize:11, color:C.textSub, lineHeight:1.35 }}>
-          <span><b style={{ color:AZUL_CHULO, fontSize:14 }}>✓</b> = "ya la hice" (lo marca el responsable apenas la termina) · <b style={{ color:C.green, letterSpacing:-3 }}>✓✓</b> = confirmada por el Monitor en la reunión (es la que cuenta).</span>
-        </div>
         {!puedeGestionar && !soloLectura && <div style={{ fontFamily:font.body, fontSize:10, color:C.textMuted, marginTop:8 }}>Solo el monitor de turno puede crear tareas nuevas.</div>}
       </Card>
 
@@ -6006,7 +6003,6 @@ function JuntaIndicadoresCompacto({ user, lideres, compromisos, congelados, setC
               </tbody>
             </table>
           )}
-          <div style={{ fontFamily:font.body, fontSize:11, color:C.textMuted, marginTop:10 }}>{isMobile ? "" : "Toca el encabezado de una columna para ordenar por ella"}{modo==="mes" && onElegirLider ? `${isMobile?"Toca":" · toca"} a una persona para ver sus tareas del mes.` : isMobile ? "" : "."}</div>
         </>)}
       </Card>
     </div>
