@@ -5300,6 +5300,8 @@ function JuntaNuevaTareaForm({ lideres, setCompromisos, isMobile, onGuardada, on
 //   ✓✓ verde = check final del Monitor (el único que cuenta en Indicadores) · ✕ ámbar = vencida.
 // Cada quien toca lo suyo: el responsable pone o quita su ✓; el Monitor da el ✓✓. Quien puede hacer las
 // dos cosas (p. ej. master con el permiso de autorreporte) ve un menú pequeño para elegir.
+// Azul vivo solo para el ✓ (el azul de la app, C.blue, en un chulo delgado se ve casi negro — Santiago).
+const AZUL_CHULO = "#1E9BE9";
 function CheckWhatsApp({ auto, final, vencida, onAuto, onFinal, tituloAuto, tituloFinal, size=26 }) {
   const [menu, setMenu] = useState(false);
   const ref = useRef(null);
@@ -5309,7 +5311,7 @@ function CheckWhatsApp({ auto, final, vencida, onAuto, onFinal, tituloAuto, titu
     document.addEventListener("pointerdown", cerrar);
     return () => document.removeEventListener("pointerdown", cerrar);
   }, [menu]);
-  const color = final ? C.green : vencida ? C.amber : auto ? C.blue : C.textMuted;
+  const color = final ? C.green : vencida ? C.amber : auto ? AZUL_CHULO : C.textMuted;
   const tocar = () => { if (onAuto && onFinal) setMenu(m=>!m); else if (onFinal) onFinal(); else if (onAuto) onAuto(); };
   const activo = !!(onAuto || onFinal);
   const titulo = onAuto && onFinal ? "Elegir: ✓ ya la hizo o ✓✓ check final" : onFinal ? tituloFinal : onAuto ? tituloAuto : (final ? tituloFinal : auto ? tituloAuto : tituloFinal);
@@ -5321,12 +5323,12 @@ function CheckWhatsApp({ auto, final, vencida, onAuto, onFinal, tituloAuto, titu
   return (
     <span ref={ref} style={{ position:"relative", display:"inline-flex", flexShrink:0 }}>
       <button type="button" onClick={activo ? tocar : undefined} disabled={!activo} title={titulo} aria-label={titulo}
-        style={{ width:size, height:size, borderRadius:7, border:`2px solid ${color}`, background:final?C.green:"#fff", color:final?"#fff":color, cursor:activo?"pointer":"default", display:"grid", placeItems:"center", padding:0, boxSizing:"border-box", fontFamily:font.body, fontWeight:800, fontSize:Math.round(size*(final?0.46:0.56)), lineHeight:1, letterSpacing:final?-Math.round(size*0.2):0, paddingRight:final?Math.round(size*0.2):0, transition:"background .2s ease, border-color .2s ease" }}>
+        style={{ width:size, height:size, borderRadius:7, border:`2px solid ${color}`, background:final?C.green:(auto && !vencida)?`${AZUL_CHULO}1F`:"#fff", color:final?"#fff":color, cursor:activo?"pointer":"default", display:"grid", placeItems:"center", padding:0, boxSizing:"border-box", fontFamily:font.body, fontWeight:800, fontSize:Math.round(size*(final?0.46:0.56)), lineHeight:1, letterSpacing:final?-Math.round(size*0.2):0, paddingRight:final?Math.round(size*0.2):0, transition:"background .2s ease, border-color .2s ease" }}>
         {final ? "✓✓" : vencida ? "✕" : auto ? "✓" : ""}
       </button>
       {menu && (
         <span style={{ position:"absolute", top:size+6, left:0, zIndex:40, background:"#fff", border:`1px solid ${C.border}`, borderRadius:10, padding:4, boxShadow:"0 12px 30px -10px rgba(26,59,82,0.35)", display:"grid", gap:2, minWidth:230 }}>
-          {opcion("✓", C.blue, auto ? "Quitar ✓ (ya la hizo)" : "Ya la hizo (autorreporte)", onAuto)}
+          {opcion("✓", AZUL_CHULO, auto ? "Quitar ✓ (ya la hizo)" : "Ya la hizo (autorreporte)", onAuto)}
           {opcion("✓✓", C.green, final ? "Quitar el check final" : "Check final (cuenta)", onFinal)}
         </span>
       )}
@@ -5591,7 +5593,7 @@ function JuntaSeguimientoScreen({ user, lideres, compromisos, setCompromisos, ac
           </div>
         </div>
         <div style={{ display:"flex", alignItems:"center", gap:8, marginTop:8, paddingTop:8, borderTop:`1px solid ${C.border}`, fontFamily:font.body, fontSize:11, color:C.textSub, lineHeight:1.35 }}>
-          <span><b style={{ color:C.blue }}>✓</b> = "ya la hice" (lo marca el responsable apenas la termina) · <b style={{ color:C.green, letterSpacing:-3 }}>✓✓</b> = confirmada por el Monitor en la reunión (es la que cuenta).</span>
+          <span><b style={{ color:AZUL_CHULO, fontSize:14 }}>✓</b> = "ya la hice" (lo marca el responsable apenas la termina) · <b style={{ color:C.green, letterSpacing:-3 }}>✓✓</b> = confirmada por el Monitor en la reunión (es la que cuenta).</span>
         </div>
         {!puedeGestionar && !soloLectura && <div style={{ fontFamily:font.body, fontSize:10, color:C.textMuted, marginTop:8 }}>Solo el monitor de turno puede crear tareas nuevas.</div>}
       </Card>
@@ -5645,14 +5647,12 @@ function JuntaSeguimientoScreen({ user, lideres, compromisos, setCompromisos, ac
                 <div style={{ display:"inline-flex", alignItems:"center", gap:5, fontFamily:font.body, fontSize:11.5, color:C.goldDark, fontWeight:600, background:C.surfaceHover, borderRadius:99, padding:"2px 9px" }}>{g.length===1 && fotoDeUsuario(lideres.find(l=>l.id===g[0].lider_id)?.usuario_id) ? <FotoPersona fotoUrl={fotoDeUsuario(lideres.find(l=>l.id===g[0].lider_id)?.usuario_id)} size={16} style={{ marginLeft:-5 }}/> : <Icon n="user" s={12}/>}{nombresLideres}</div>
                 {base.fecha_estimada && <div style={{ display:"inline-flex", alignItems:"center", gap:4, fontFamily:font.mono, fontSize:10.5, color:vencida?C.amber:C.textMuted }}><Icon n="cal" s={12}/>{base.fecha_estimada}</div>}
                 {completadoGrupo && <Badge color={C.green} sm>Cumplida</Badge>}
-                {autorreportadoGrupo && <Badge color={C.blue} sm title="Marcada por su responsable, falta que el monitor la confirme">Autorreportada</Badge>}
                 {vencida && <Badge color={C.amber} sm>Vencida</Badge>}
                 {borradoPedido(g) && <Badge color={C.red} sm title={`${borradoPedido(g).borrado_solicitado_por||"El monitor"} pidió borrarla el ${fmtFechaHora(borradoPedido(g).borrado_solicitado_en)} — falta que master lo apruebe`}>Borrado solicitado</Badge>}
                 {vencida && puedeGestionar && <button onClick={()=>{ if(reabriendo===toggleId){ setReabriendo(null); return; } setReabriendo(toggleId); setFechaReabrir(sumarDias(todayStr, 1)); }} title="La tarea todavía no se ha hecho — darle un nuevo plazo" style={{ background:reabriendo===toggleId?`${C.amber}18`:"none", border:`1px solid ${C.amber}`, borderRadius:5, color:C.amber, cursor:"pointer", fontSize:10, padding:"2px 7px", fontFamily:font.body }}>Reabrir a una nueva fecha</button>}
                 {activa && puedeGestionar && <button onClick={()=>{ if(reabriendo===toggleId){ setReabriendo(null); return; } setReabriendo(toggleId); setFechaReabrir(minReabrirActiva); }} title="Correr el plazo a una semana más adelante — si después se cumple, cuenta como cumplida pero no a tiempo" style={{ background:reabriendo===toggleId?`${C.amber}18`:"none", border:`1px solid ${C.border}`, borderRadius:5, color:C.textMuted, cursor:"pointer", fontSize:10, padding:"2px 7px", fontFamily:font.body }}>Reabrir a una nueva fecha</button>}
                 {vencida && puedeGestionar && <button onClick={()=>marcarRealizadaVencida(g)} title="Se hizo, pero no hubo reunión para marcarla — queda cumplida hoy, sin reabrirla" style={{ background:"none", border:`1px solid ${C.green}`, borderRadius:5, color:C.green, cursor:"pointer", fontSize:10, padding:"2px 7px", fontFamily:font.body }}>Marcar como realizada</button>}
                 {completadoGrupo && base.completado_por && <div style={{ fontFamily:font.body, fontSize:10, color:C.textMuted }}>· marcada por {base.completado_por}</div>}
-                {autorreportadoGrupo && base.autorreportado_por && <div style={{ fontFamily:font.body, fontSize:10, color:C.textMuted }}>· por {base.autorreportado_por}</div>}
                 {base.reabierta_por && (
                   <HoverTooltip label={`· reabierta ${(base.reaperturas?.length||1)>1 ? `${base.reaperturas.length}×` : "1×"}`} labelStyle={{ fontFamily:font.body, fontSize:10, color:(base.reaperturas?.length||1)>2?C.amber:C.textMuted }} width={280} clickOnly>
                     <div style={{ fontFamily:font.body, fontSize:10.5, color:C.textMuted, marginBottom:6 }}>Creada el {fmtFechaHora(base.created_at)}.</div>
