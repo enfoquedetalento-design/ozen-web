@@ -5364,7 +5364,6 @@ function JuntaSeguimientoScreen({ user, lideres, compromisos, setCompromisos, ac
   const [fechaReabrir, setFechaReabrir] = useState("");
 
   const nombreLider = (id) => lideres.find(l=>l.id===id)?.nombre || "— sin asignar";
-  const monitor = getMonitorActual(lideres);
   const esMonitor = esMonitorActual(user, lideres);
   // Solo el monitor de turno puede crear tareas y marcarlas completadas. Master queda como
   // respaldo por si el nombre del líder no coincide exactamente con el de la cuenta que entra.
@@ -5373,9 +5372,6 @@ function JuntaSeguimientoScreen({ user, lideres, compromisos, setCompromisos, ac
   // ── Mes → semanas del mes (martes) ─────────────────────────────────────────────
   const [anioSel, mesNumSel] = mesSel.split("-").map(Number);
   const martesDelMesSel = martesDelMes(anioSel, mesNumSel-1);
-  // ‹ mes › — avanza o retrocede un mes calendario, sin salirse del rango.
-  const moverMes = (delta) => { const d = new Date(anioSel, mesNumSel-1+delta, 1, 12); const v = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`; if (v>=mesMinimo && v<=mesMaximo) setMesSel(v); };
-  const nombreMesSel = new Date(anioSel, mesNumSel-1, 1, 12).toLocaleDateString("es-CO",{ month:"long", year:"numeric" }).replace(" de ", " ");
 
   // Una tarea ya CERRADA (cumplida o vencida) se ubica por el mes en que de verdad se cerró
   // (mesDeCierre — mismo criterio que ya usan los indicadores), no por el mes en que se asignó
@@ -5539,15 +5535,7 @@ function JuntaSeguimientoScreen({ user, lideres, compromisos, setCompromisos, ac
           <h1 style={{ margin:0, fontFamily:font.body, fontSize:isMobile?22:26, fontWeight:700, color:C.text }}>Seguimiento</h1>
           <div style={{ fontFamily:font.body, fontSize:13, color:C.textMuted, marginTop:4, display:"flex", alignItems:"center", gap:8, flexWrap:"wrap" }}>
             <span>Checklist de tareas de la Junta</span>
-            <span style={{ display:"inline-flex", alignItems:"center", gap:6, borderRadius:99, padding:"3px 10px", background:C.surfaceHover, color:C.goldDark, fontWeight:600, fontSize:12 }}>
-              <Icon n="flag" s={13}/>Monitor: {monitor ? (monitor.nombre || "— sin nombre") : "— sin líderes configurados"}{esMonitor && " · eres tú"}
-            </span>
           </div>
-        </div>
-        <div style={{ display:"inline-flex", alignItems:"center", gap:4, background:"#fff", border:`1px solid ${C.border}`, borderRadius:99, padding:3 }}>
-          <button onClick={()=>moverMes(-1)} disabled={mesSel<=mesMinimo} aria-label="Mes anterior" style={{ width:30, height:30, borderRadius:"50%", border:"none", background:"none", color:mesSel<=mesMinimo?C.border:C.text, cursor:mesSel<=mesMinimo?"default":"pointer", display:"grid", placeItems:"center" }}><Icon n="right" s={15} style={{ transform:"rotate(180deg)" }}/></button>
-          <span style={{ minWidth:128, textAlign:"center", fontFamily:font.body, fontSize:13.5, fontWeight:600, color:C.text, textTransform:"capitalize" }}>{nombreMesSel}</span>
-          <button onClick={()=>moverMes(1)} disabled={mesSel>=mesMaximo} aria-label="Mes siguiente" style={{ width:30, height:30, borderRadius:"50%", border:"none", background:"none", color:mesSel>=mesMaximo?C.border:C.text, cursor:mesSel>=mesMaximo?"default":"pointer", display:"grid", placeItems:"center" }}><Icon n="right" s={15}/></button>
         </div>
       </div>
 
@@ -5728,12 +5716,12 @@ const jiMesesDisponibles = () => {
 const jiPct = (n, d) => d ? Math.round((n / d) * 100) : null;
 
 function JiAnillo({ pct, color, size=74 }) {
-  const r = (size - 12) / 2, L = 2 * Math.PI * r, v = pct===null || pct===undefined ? 0 : Math.max(0, Math.min(100, pct));
+  const g = size<60 ? 6 : 9, r = (size - g - 3) / 2, L = 2 * Math.PI * r, v = pct===null || pct===undefined ? 0 : Math.max(0, Math.min(100, pct));
   return (
     <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ flexShrink:0 }}>
-      <circle cx={size/2} cy={size/2} r={r} fill="none" stroke="rgba(38,93,127,0.12)" strokeWidth="9"/>
-      {v>0 && <circle cx={size/2} cy={size/2} r={r} fill="none" stroke={color} strokeWidth="9" strokeLinecap="round" strokeDasharray={`${L*v/100} ${L}`} transform={`rotate(-90 ${size/2} ${size/2})`} style={{ transition:"stroke-dasharray .5s ease" }}/>}
-      <text x={size/2} y={size/2+5} textAnchor="middle" fontFamily={font.mono} fontWeight="700" fontSize={size*0.21} fill={C.text}>{pct===null || pct===undefined ? "—" : `${pct}%`}</text>
+      <circle cx={size/2} cy={size/2} r={r} fill="none" stroke="rgba(38,93,127,0.12)" strokeWidth={g}/>
+      {v>0 && <circle cx={size/2} cy={size/2} r={r} fill="none" stroke={color} strokeWidth={g} strokeLinecap="round" strokeDasharray={`${L*v/100} ${L}`} transform={`rotate(-90 ${size/2} ${size/2})`} style={{ transition:"stroke-dasharray .5s ease" }}/>}
+      <text x={size/2} y={size/2+5} textAnchor="middle" fontFamily={font.mono} fontWeight="700" fontSize={size*(size<60?0.24:0.21)} fill={C.text}>{pct===null || pct===undefined ? "—" : `${pct}%`}</text>
     </svg>
   );
 }
@@ -5760,6 +5748,7 @@ function JuntaIndicadoresCompacto({ user, lideres, compromisos, congelados, setC
   const [hasta, setHasta] = useState(() => jiMesKey(ultimo.anio, ultimo.mes));
   const [orden, setOrden] = useState("tareas"); // 'lider' | 'tareas' | 'pct' | 'tiempo'
   const [congelando, setCongelando] = useState(false);
+  const [detalle, setDetalle] = useState(false);
 
   // Meses que entran en el periodo elegido.
   const meses = modo==="mes" ? [{ anio, mes }]
@@ -5815,10 +5804,6 @@ function JuntaIndicadoresCompacto({ user, lideres, compromisos, congelados, setC
   const congMes = modo==="mes" ? porMes[0]?.cong : null;
   const nCong = porMes.filter(x=>x.cong).length;
   const corto = (m) => MESES_NOMBRE[m].slice(0,3).toLowerCase();
-  const titulo = modo==="mes" ? `${MESES_NOMBRE[mes]} ${anio}`
-    : modo==="anio" ? `Año ${anioVista}`
-    : modo==="periodo" ? (meses.length ? `${corto(meses[0].mes)} ${meses[0].anio} – ${corto(meses[meses.length-1].mes)} ${meses[meses.length-1].anio}` : "Periodo")
-    : "Todo el historial";
   const palabraPeriodo = modo==="mes" ? "del mes" : modo==="anio" ? "del año" : "del periodo";
 
   // Congelar a mano (respaldo de la tarea automática) — solo en la vista de un mes ya terminado.
@@ -5845,7 +5830,6 @@ function JuntaIndicadoresCompacto({ user, lideres, compromisos, congelados, setC
   const caja = { background:C.surfaceAlt, border:`1px solid ${C.border}`, borderRadius:14, padding:isMobile?"12px":"14px 16px" };
   const selStyle = { background:"#fff", border:`1px solid ${C.border}`, borderRadius:10, padding:"6px 10px", color:C.text, fontFamily:font.body, fontSize:12.5, fontWeight:600, outline:"none", cursor:"pointer" };
   const opcionesMes = disponibles.map(m=><option key={jiMesKey(m.anio,m.mes)} value={jiMesKey(m.anio,m.mes)}>{MESES_NOMBRE[m.mes]} {m.anio}</option>);
-  const flecha = (dir, ok, fn) => <button onClick={fn} disabled={!ok} aria-label={dir<0?"Año anterior":"Año siguiente"} style={{ width:26, height:26, borderRadius:"50%", border:"none", background:"none", color:ok?C.text:C.border, cursor:ok?"pointer":"default", display:"grid", placeItems:"center" }}><Icon n="right" s={14} style={dir<0?{ transform:"rotate(180deg)" }:undefined}/></button>;
   const encabezado = (k, txt, w) => <th onClick={()=>setOrden(k)} style={{ ...etiqueta, fontWeight:600, textAlign:"left", padding:"0 10px 8px", cursor:"pointer", width:w, color:orden===k?C.blue:C.textMuted, whiteSpace:"nowrap", userSelect:"none" }}>{txt}{orden===k ? " ▾" : ""}</th>;
   const monitoresTxt = modo==="mes" ? (porMes[0]?.monitor?.nombre || "—")
     : porMes.map(x=>`${(x.monitor?.nombre||"—").split(" ")[0]} (${corto(x.mes)}${porMes.some(y=>y.anio!==x.anio)?` ${String(x.anio).slice(2)}`:""})`).join(" · ");
@@ -5855,119 +5839,140 @@ function JuntaIndicadoresCompacto({ user, lideres, compromisos, congelados, setC
     return foto ? <FotoPersona fotoUrl={foto} nombre={r.nombre} size={size}/> : <FotoPersona nombre={r.nombre} size={size}/>;
   };
 
+  // ‹ › del título grande: según la vista mueve el mes (el de toda la página), el año o el periodo.
+  const idxMes = disponibles.findIndex(m=>m.anio===anio && m.mes===mes);
+  const idxAnio = anios.indexOf(anioVista);
+  const idxDesde = disponibles.findIndex(m=>jiMesKey(m.anio,m.mes)===(desde<=hasta?desde:hasta));
+  const idxHasta = disponibles.findIndex(m=>jiMesKey(m.anio,m.mes)===(desde<=hasta?hasta:desde));
+  const puedeMover = (d) => modo==="mes" ? (idxMes+d>=0 && idxMes+d<disponibles.length)
+    : modo==="anio" ? (idxAnio+d>=0 && idxAnio+d<anios.length)
+    : modo==="periodo" ? (idxDesde+d>=0 && idxHasta+d<disponibles.length && idxDesde>=0 && idxHasta>=0)
+    : false;
+  const mover = (d) => {
+    if (!puedeMover(d)) return;
+    if (modo==="mes") { const m = disponibles[idxMes+d]; onElegirMes?.(m.anio, m.mes); }
+    else if (modo==="anio") setAnioVista(anios[idxAnio+d]);
+    else if (modo==="periodo") { const a = disponibles[idxDesde+d], b = disponibles[idxHasta+d]; setDesde(jiMesKey(a.anio,a.mes)); setHasta(jiMesKey(b.anio,b.mes)); }
+  };
+  const grande = modo==="mes" ? `${MESES_NOMBRE[mes]} ${anio}` : modo==="anio" ? `${anioVista}`
+    : modo==="periodo" ? (meses.length ? (meses[0].anio===meses[meses.length-1].anio ? `${MESES_NOMBRE[meses[0].mes].slice(0,3)} – ${MESES_NOMBRE[meses[meses.length-1].mes].slice(0,3)} ${meses[0].anio}` : `${MESES_NOMBRE[meses[0].mes].slice(0,3)} ${String(meses[0].anio).slice(2)} – ${MESES_NOMBRE[meses[meses.length-1].mes].slice(0,3)} ${String(meses[meses.length-1].anio).slice(2)}`) : "Periodo")
+    : "Todo el historial";
+  const flechaG = (d) => { const ok = puedeMover(d); return <button onClick={()=>mover(d)} disabled={!ok} aria-label={d<0?"Anterior":"Siguiente"} style={{ width:isMobile?30:34, height:isMobile?30:34, borderRadius:"50%", border:"none", background:"none", color:ok?C.text:C.border, cursor:ok?"pointer":"default", display:"grid", placeItems:"center", flexShrink:0 }}><Icon n="right" s={16} style={d<0?{ transform:"rotate(180deg)" }:undefined}/></button>; };
+  const monitorMes = modo==="mes" ? porMes[0]?.monitor : null;
+  const eresTu = esMesEnCurso && monitorMes && liderEsDeUsuario(monitorMes, user);
+  // Cajita compacta de un indicador (Sesiones · Cumplimiento · A tiempo).
+  const mini = { background:C.surfaceAlt, border:`1px solid ${C.border}`, borderRadius:12, padding:isMobile?"8px 6px":"9px 12px", display:"flex", alignItems:"center", gap:isMobile?4:10, minWidth:0, ...(isMobile ? { flexDirection:"column", textAlign:"center" } : {}) };
+  const miniEtq = { ...etiqueta, fontSize:isMobile?9:10 };
+  const miniSub = { fontFamily:font.body, fontSize:isMobile?10:11, color:C.textMuted, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" };
+
   return (
     <div style={{ marginBottom:16 }}>
-      <Card p={isMobile?"12px":"16px 18px"}>
-        {/* Título, congelado y monitor(es) */}
+      <Card p={isMobile?"12px":"14px 16px"}>
+        {/* Monitor (del mes o de cada mes del periodo) + congelado + Ver detalle */}
         <div style={{ display:"flex", alignItems:"center", gap:8, flexWrap:"wrap", marginBottom:10, fontFamily:font.body, fontSize:12.5 }}>
-          <b style={{ color:C.text, fontSize:13.5 }}>Indicadores · <span style={{ textTransform:modo==="periodo"?"capitalize":"none" }}>{titulo}</span></b>
-          {esMesEnCurso && <span style={{ color:C.textMuted, fontSize:11 }}>· mes en curso</span>}
+          <span style={{ display:"inline-flex", alignItems:"center", gap:6, color:C.textSub, minWidth:0 }}><Icon n="flag" s={13}/>{varios ? "Monitores" : "Monitor"}: <b style={{ color:C.goldDark }}>{monitoresTxt}</b>{eresTu && <span style={{ color:C.textMuted }}>· eres tú</span>}</span>
           {congMes && <Badge color={C.textMuted} sm title={`Foto fija guardada el ${fmtFechaHora(congMes.congelado_en)}${congMes.congelado_por?" · "+congMes.congelado_por:""} — no se vuelve a calcular.`}>🔒 Congelado</Badge>}
           {modo==="mes" && !congMes && !esMesEnCurso && puede(user, "junta.indicadores.congelar") && (mesTermino
             ? <button onClick={congelarMesAhora} disabled={congelando} style={{ background:"none", border:`1px solid ${C.border}`, borderRadius:6, color:C.textMuted, cursor:"pointer", fontSize:10.5, padding:"3px 8px", fontFamily:font.body }}>{congelando?"...":"Congelar este mes ahora"}</button>
             : <span style={{ fontSize:10.5, color:C.textMuted }} title="Su última semana todavía tiene plazo hasta esa fecha — no se puede congelar antes, para no dejar tareas activas sin oportunidad de cerrar.">Se podrá congelar desde el {finRealMes}</span>)}
-          <span style={{ color:C.textSub, fontSize:12, minWidth:0 }}>{varios ? "Monitores" : "Monitor"}: <b style={{ color:C.goldDark }}>{monitoresTxt}</b></span>
+          {filas.length>0 && <button onClick={()=>setDetalle(d=>!d)} style={{ marginLeft:"auto", background:"none", border:"none", color:C.blue, cursor:"pointer", fontFamily:font.body, fontSize:12.5, fontWeight:600, display:"inline-flex", alignItems:"center", gap:4, padding:0 }}>{detalle ? "Ocultar detalle" : "Ver detalle"}<Icon n="right" s={13} style={{ transform:detalle?"rotate(-90deg)":"rotate(90deg)" }}/></button>}
         </div>
 
-        {/* Selector de periodo */}
-        <div style={{ display:"flex", alignItems:"center", gap:8, flexWrap:"wrap", marginBottom:14 }}>
+        {/* Barra: ‹ periodo grande › + Mes · Año · Periodo · Todo */}
+        <div style={{ display:"flex", alignItems:"center", gap:10, flexWrap:"wrap", marginBottom:modo==="periodo"?8:12 }}>
+          <div style={{ display:"inline-flex", alignItems:"center", gap:2, background:"#fff", border:`1px solid ${C.border}`, borderRadius:99, padding:3, ...(isMobile ? { width:"100%", justifyContent:"space-between" } : {}) }}>
+            {modo!=="todo" && flechaG(-1)}
+            <span style={{ minWidth:isMobile?0:150, textAlign:"center", fontFamily:font.body, fontSize:isMobile?18:20, fontWeight:700, color:C.text, padding:modo==="todo"?"4px 16px":"0 4px", whiteSpace:"nowrap", ...(isMobile ? { flex:1 } : {}) }}>{grande}</span>
+            {modo!=="todo" && flechaG(1)}
+          </div>
           <SelectorVistas compacto sinMargen opciones={[["mes","Mes","cal"],["anio","Año","history"],["periodo","Periodo","list"],["todo","Todo","grid"]]} vista={modo} onElegir={(v)=>{ if(v==="anio") setAnioVista(anio); setModo(v); }}/>
-          {modo==="anio" && <div style={{ display:"inline-flex", alignItems:"center", gap:2, background:"#fff", border:`1px solid ${C.border}`, borderRadius:99, padding:2 }}>
-            {flecha(-1, anios.indexOf(anioVista)>0, ()=>setAnioVista(anios[anios.indexOf(anioVista)-1]))}
-            <span style={{ fontFamily:font.body, fontSize:13, fontWeight:700, color:C.text, minWidth:40, textAlign:"center" }}>{anioVista}</span>
-            {flecha(1, anios.indexOf(anioVista)<anios.length-1, ()=>setAnioVista(anios[anios.indexOf(anioVista)+1]))}
-          </div>}
-          {modo==="periodo" && <div style={{ display:"inline-flex", alignItems:"center", gap:6, fontFamily:font.body, fontSize:12, color:C.textMuted, flexWrap:"wrap" }}>
-            Desde <select value={desde} onChange={e=>setDesde(e.target.value)} style={selStyle}>{opcionesMes}</select>
-            hasta <select value={hasta} onChange={e=>setHasta(e.target.value)} style={selStyle}>{opcionesMes}</select>
-          </div>}
-          {modo==="mes" && <span style={{ fontFamily:font.body, fontSize:11.5, color:C.textMuted }}>El mes se cambia arriba, con ‹ ›</span>}
-          {varios && <span style={{ fontFamily:font.body, fontSize:11.5, color:C.textMuted }}>{porMes.length} meses · {nCong} congelado{nCong===1?"":"s"}</span>}
+          {varios && !isMobile && <span style={{ fontFamily:font.body, fontSize:11.5, color:C.textMuted }}>{porMes.length} meses · {nCong} congelado{nCong===1?"":"s"}</span>}
         </div>
+        {modo==="periodo" && <div style={{ display:"flex", alignItems:"center", gap:6, fontFamily:font.body, fontSize:12, color:C.textMuted, flexWrap:"wrap", marginBottom:12 }}>
+          Desde <select value={desde} onChange={e=>setDesde(e.target.value)} style={selStyle}>{opcionesMes}</select>
+          hasta <select value={hasta} onChange={e=>setHasta(e.target.value)} style={selStyle}>{opcionesMes}</select>
+        </div>}
 
-        {/* Sesiones · Cumplimiento · A tiempo */}
-        <div style={{ display:"grid", gridTemplateColumns:isMobile?"1fr":"1fr 1.2fr 1.2fr", gap:10, marginBottom:16 }}>
-          <div style={caja}>
-            <div style={etiqueta}>Sesiones</div>
-            <div style={{ fontFamily:font.mono, fontSize:28, fontWeight:700, color:C.text, lineHeight:1.15 }}>{tot.sesiones}<span style={{ fontSize:16, color:C.textMuted }}>/{tot.totalMartes}</span></div>
-            {varios ? (
-              <div style={{ display:"flex", gap:10, marginTop:8, overflowX:"auto", paddingBottom:2 }}>
-                {porMes.map(x=>(
-                  <div key={jiMesKey(x.anio,x.mes)} title={`${MESES_NOMBRE[x.mes]} ${x.anio}: ${x.s.sesiones} de ${x.s.totalMartes} martes`} style={{ textAlign:"center", flexShrink:0 }}>
-                    <div style={{ display:"flex", gap:2 }}>{x.dias.map(d=><span key={d.d} style={{ width:6, height:15, borderRadius:2, boxSizing:"border-box", background:d.hecho?C.blue:"transparent", border:d.hecho?`1px solid ${C.blue}`:`1px ${d.futuro?"solid":"dashed"} ${d.futuro?C.border:C.textMuted}` }}/>)}</div>
-                    <div style={{ fontFamily:font.body, fontSize:9.5, color:C.textMuted, marginTop:3 }}>{corto(x.mes)}</div>
+        {/* Sesiones · Cumplimiento · A tiempo (compactos) */}
+        <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:isMobile?6:10, marginBottom:12 }}>
+          <div style={mini} title={`Martes con checklist ${palabraPeriodo}`}>
+            <div style={{ fontFamily:font.mono, fontSize:isMobile?20:24, fontWeight:700, color:C.text, lineHeight:1, flexShrink:0, ...(isMobile ? { order:2, margin:"6px 0 4px" } : {}) }}>{tot.sesiones}<span style={{ fontSize:isMobile?12:14, color:C.textMuted }}>/{tot.totalMartes}</span></div>
+            <div style={{ minWidth:0, ...(isMobile ? { display:"contents" } : {}) }}>
+              <div style={{ ...miniEtq, ...(isMobile ? { order:1 } : {}) }}>Sesiones</div>
+              <div style={{ display:"flex", gap:varios?6:3, marginTop:isMobile?0:4, overflow:"hidden", ...(isMobile ? { order:3, justifyContent:"center" } : {}) }}>
+                {porMes.slice(-(isMobile?3:8)).map(x=>(
+                  <div key={jiMesKey(x.anio,x.mes)} title={`${MESES_NOMBRE[x.mes]} ${x.anio}: ${x.s.sesiones} de ${x.s.totalMartes} martes`} style={{ display:"flex", gap:varios?1.5:3, flexShrink:0 }}>
+                    {x.dias.map(d=><span key={d.d} title={varios?undefined:`${Number(d.d.slice(8))} · ${d.hecho?"con checklist":d.futuro?"todavía no llega":"sin checklist"}`} style={{ width:varios?4:(isMobile?6:9), height:varios?11:(isMobile?10:12), borderRadius:2, boxSizing:"border-box", background:d.hecho?C.blue:"transparent", border:d.hecho?`1px solid ${C.blue}`:`1px ${d.futuro?"solid":"dashed"} ${d.futuro?C.border:C.textMuted}` }}/>)}
                   </div>
                 ))}
               </div>
-            ) : (
-              <div style={{ display:"flex", gap:6, marginTop:8, flexWrap:"wrap" }}>
-                {(porMes[0]?.dias||[]).map(d=>(
-                  <span key={d.d} title={d.hecho?"Con checklist":d.futuro?"Todavía no llega":"Sin checklist"} style={{ width:24, height:24, borderRadius:7, boxSizing:"border-box", display:"grid", placeItems:"center", fontFamily:font.mono, fontSize:10.5, fontWeight:700, background:d.hecho?C.blue:"#fff", color:d.hecho?"#fff":C.textMuted, border:d.hecho?"none":`1.5px ${d.futuro?"solid":"dashed"} ${d.futuro?C.border:C.textMuted}` }}>{Number(d.d.slice(8))}</span>
-                ))}
-              </div>
-            )}
-            <div style={{ fontFamily:font.body, fontSize:10.5, color:C.textMuted, marginTop:6 }}>martes con checklist {palabraPeriodo}</div>
-          </div>
-          <div style={{ ...caja, display:"flex", alignItems:"center", gap:14 }}>
-            <JiAnillo pct={pct} color={C.blue} size={isMobile?64:74}/>
-            <div style={{ minWidth:0 }}>
-              <div style={etiqueta}>Cumplimiento</div>
-              <div style={{ fontFamily:font.body, fontSize:15, fontWeight:600, color:C.text, marginTop:4 }}>{tot.totalCerradas ? `${tot.completadas} de ${tot.totalCerradas} cerradas` : "Sin cierres aún"}</div>
-              <div style={{ fontFamily:font.body, fontSize:11.5, color:C.textMuted, marginTop:3 }}>{tot.totalTareas} tarea{tot.totalTareas===1?"":"s"} {palabraPeriodo}{tot.activas>0?` · ${tot.activas} activa${tot.activas===1?"":"s"}, aún no cuenta${tot.activas===1?"":"n"}`:""}</div>
             </div>
           </div>
-          <div style={{ ...caja, display:"flex", alignItems:"center", gap:14 }} title="De lo cerrado, cuánto se cumplió sin haber tenido que reabrirse después de vencido.">
-            <JiAnillo pct={pctT} color={JI_A_TIEMPO} size={isMobile?64:74}/>
+          <div style={mini}>
+            {isMobile && <div style={miniEtq}>Cumplimiento</div>}
+            <JiAnillo pct={pct} color={C.blue} size={isMobile?48:50}/>
             <div style={{ minWidth:0 }}>
-              <div style={etiqueta}>A tiempo</div>
-              <div style={{ fontFamily:font.body, fontSize:15, fontWeight:600, color:C.text, marginTop:4 }}>{tot.cerradasConTiempo ? `${tot.aTiempo} sin reabrirse` : tot.totalCerradas ? "Sin dato" : "Sin cierres aún"}</div>
-              <div style={{ fontFamily:font.body, fontSize:11.5, color:C.textMuted, marginTop:3 }}>{tot.cerradasConTiempo ? (()=>{ const n = tot.completadasConTiempo - tot.aTiempo; return n>0 ? `${n} se cumplieron después de correrles la fecha` : "ninguna tuvo que correrse de fecha"; })() : tot.totalCerradas ? "esa foto no lo guardó" : "todavía no hay tareas cerradas"}</div>
+              {!isMobile && <div style={miniEtq}>Cumplimiento</div>}
+              <div style={{ ...miniSub, ...(isMobile ? {} : { fontSize:12.5, fontWeight:600, color:C.text, marginTop:2 }) }}>{tot.totalCerradas ? `${tot.completadas} de ${tot.totalCerradas}${isMobile?"":" cerradas"}` : "Sin cierres"}</div>
+              {!isMobile && tot.activas>0 && <div style={miniSub}>{tot.activas} activa{tot.activas===1?"":"s"}, aún no cuenta{tot.activas===1?"":"n"}</div>}
+            </div>
+          </div>
+          <div style={mini} title="De lo cerrado, cuánto se cumplió sin haber tenido que correrse de fecha.">
+            {isMobile && <div style={miniEtq}>A tiempo</div>}
+            <JiAnillo pct={pctT} color={JI_A_TIEMPO} size={isMobile?48:50}/>
+            <div style={{ minWidth:0 }}>
+              {!isMobile && <div style={miniEtq}>A tiempo</div>}
+              <div style={{ ...miniSub, ...(isMobile ? {} : { fontSize:12.5, fontWeight:600, color:C.text, marginTop:2 }) }}>{tot.cerradasConTiempo ? `${tot.aTiempo}${isMobile?` de ${tot.cerradasConTiempo}`:" sin correrse de fecha"}` : tot.totalCerradas ? "Sin dato" : "Sin cierres"}</div>
+              {!isMobile && tot.cerradasConTiempo>0 && (()=>{ const n = tot.completadasConTiempo - tot.aTiempo; return n>0 ? <div style={miniSub}>{n} se cumplieron con fecha corrida</div> : null; })()}
             </div>
           </div>
         </div>
 
-        {/* Mes a mes */}
-        {varios && (<>
-          <div style={{ display:"flex", justifyContent:"space-between", alignItems:"baseline", gap:8, flexWrap:"wrap" }}>
-            <div style={etiqueta}>Mes a mes</div>
-            <div style={{ fontFamily:font.body, fontSize:11, color:C.textMuted, display:"flex", gap:10, alignItems:"center" }}>
-              <span><b style={{ display:"inline-block", width:9, height:9, borderRadius:2, background:C.blue, marginRight:4 }}/>Cumplimiento</span>
-              <span><b style={{ display:"inline-block", width:9, height:9, borderRadius:2, background:JI_A_TIEMPO, marginRight:4 }}/>A tiempo</span>
-              {!isMobile && <span>· toca un mes para abrirlo</span>}
-            </div>
-          </div>
-          <div style={{ ...caja, display:"flex", gap:6, padding:"24px 10px 10px", margin:"8px 0 16px", overflowX:"auto" }}>
-            {porMes.map(x=>{
-              const p = x.s.pct, t = x.s.pctATiempo;
-              const col = (v, c) => <div style={{ width:isMobile?16:22, height:80, display:"flex", alignItems:"flex-end", position:"relative" }}>
-                <div style={{ width:"100%", height:`${v||0}%`, minHeight:v===null||v===undefined?0:2, background:c, borderRadius:"5px 5px 2px 2px" }}/>
-                <span style={{ position:"absolute", bottom:`calc(${v||0}% + 2px)`, left:"50%", transform:"translateX(-50%)", fontFamily:font.mono, fontSize:9.5, fontWeight:700, color:C.text, whiteSpace:"nowrap" }}>{v===null||v===undefined?"—":v}</span>
-              </div>;
-              return (
-                <button key={jiMesKey(x.anio,x.mes)} onClick={()=>{ setModo("mes"); onElegirMes?.(x.anio, x.mes); }} title={`Abrir ${MESES_NOMBRE[x.mes]} ${x.anio}`} style={{ flex:1, minWidth:isMobile?48:58, display:"flex", flexDirection:"column", alignItems:"center", gap:4, background:"none", border:"none", cursor:"pointer", padding:"0 2px", borderRadius:8 }}>
-                  <div style={{ display:"flex", alignItems:"flex-end", gap:4 }}>{col(p, C.blue)}{col(t, JI_A_TIEMPO)}</div>
-                  <div style={{ fontFamily:font.body, fontSize:12, fontWeight:600, color:C.text, textTransform:"capitalize" }}>{corto(x.mes)}{porMes.some(y=>y.anio!==x.anio) ? ` ${String(x.anio).slice(2)}` : ""}{x.cong ? " 🔒" : ""}</div>
-                  <div style={{ fontFamily:font.body, fontSize:10.5, color:C.textMuted }}>{x.s.totalTareas} tareas</div>
-                </button>
-              );
-            })}
-          </div>
-        </>)}
-
-        {/* Tareas del periodo + tabla por líder */}
+        {/* Tareas del periodo */}
         {filas.length===0 ? (
-          <div style={{ textAlign:"center", padding:"14px 0 4px", fontFamily:font.body, fontSize:12.5, color:C.textMuted }}>Todavía no hay tareas en este periodo.</div>
+          <div style={{ textAlign:"center", padding:"6px 0 2px", fontFamily:font.body, fontSize:12.5, color:C.textMuted }}>Todavía no hay tareas en este periodo.</div>
         ) : (<>
           <div style={{ display:"flex", justifyContent:"space-between", alignItems:"baseline" }}>
             <div style={etiqueta}>Tareas {palabraPeriodo}</div>
             <div style={{ fontFamily:font.body, fontSize:11.5, color:C.textMuted }}>{sumaTareas} tareas</div>
           </div>
-          {sumaTareas>0 && <div style={{ display:"flex", height:isMobile?26:30, borderRadius:10, overflow:"hidden", margin:"8px 0 16px" }}>
+          {sumaTareas>0 && <div style={{ display:"flex", height:isMobile?26:28, borderRadius:10, overflow:"hidden", marginTop:6 }}>
             {porTareas.filter(r=>r.total>0).map((r,i)=>{ const w = r.total/sumaTareas*100; const claro = i>=4; return (
               <div key={r.id} title={`${r.nombre}: ${r.total} tareas (${Math.round(w)}%)`} style={{ width:`${w}%`, background:tono.get(r.id), color:claro?C.goldDark:"#fff", display:"flex", alignItems:"center", justifyContent:"center", fontFamily:font.body, fontSize:11, fontWeight:600, whiteSpace:"nowrap", overflow:"hidden", padding:"0 4px", transition:"width .5s ease" }}>{w>=(isMobile?16:10) ? `${r.nombre.split(" ")[0]} · ${r.total}` : r.total}</div>
             ); })}
           </div>}
+        </>)}
+      </Card>
 
+      {/* Detalle (con «Ver detalle»): mes a mes y la tabla por líder, a todo lo ancho */}
+      {detalle && filas.length>0 && (
+        <div style={{ marginTop:10 }}>
+          <Card p={isMobile?"12px":"16px 18px"}>
+            {varios && (<>
+              <div style={{ display:"flex", justifyContent:"space-between", alignItems:"baseline", gap:8, flexWrap:"wrap" }}>
+                <div style={etiqueta}>Mes a mes</div>
+                <div style={{ fontFamily:font.body, fontSize:11, color:C.textMuted, display:"flex", gap:10, alignItems:"center" }}>
+                  <span><b style={{ display:"inline-block", width:9, height:9, borderRadius:2, background:C.blue, marginRight:4 }}/>Cumplimiento</span>
+                  <span><b style={{ display:"inline-block", width:9, height:9, borderRadius:2, background:JI_A_TIEMPO, marginRight:4 }}/>A tiempo</span>
+                </div>
+              </div>
+              <div style={{ ...caja, display:"flex", gap:6, padding:"24px 10px 10px", margin:"8px 0 16px", overflowX:"auto" }}>
+                {porMes.map(x=>{
+                  const p = x.s.pct, t = x.s.pctATiempo;
+                  const col = (v, c) => <div style={{ width:isMobile?16:22, height:80, display:"flex", alignItems:"flex-end", position:"relative" }}>
+                    <div style={{ width:"100%", height:`${v||0}%`, minHeight:v===null||v===undefined?0:2, background:c, borderRadius:"5px 5px 2px 2px" }}/>
+                    <span style={{ position:"absolute", bottom:`calc(${v||0}% + 2px)`, left:"50%", transform:"translateX(-50%)", fontFamily:font.mono, fontSize:9.5, fontWeight:700, color:C.text, whiteSpace:"nowrap" }}>{v===null||v===undefined?"—":v}</span>
+                  </div>;
+                  return (
+                    <button key={jiMesKey(x.anio,x.mes)} onClick={()=>{ setModo("mes"); onElegirMes?.(x.anio, x.mes); }} title={`Abrir ${MESES_NOMBRE[x.mes]} ${x.anio}`} style={{ flex:1, minWidth:isMobile?48:58, display:"flex", flexDirection:"column", alignItems:"center", gap:4, background:"none", border:"none", cursor:"pointer", padding:"0 2px", borderRadius:8 }}>
+                      <div style={{ display:"flex", alignItems:"flex-end", gap:4 }}>{col(p, C.blue)}{col(t, JI_A_TIEMPO)}</div>
+                      <div style={{ fontFamily:font.body, fontSize:12, fontWeight:600, color:C.text, textTransform:"capitalize" }}>{corto(x.mes)}{porMes.some(y=>y.anio!==x.anio) ? ` ${String(x.anio).slice(2)}` : ""}{x.cong ? " 🔒" : ""}</div>
+                      <div style={{ fontFamily:font.body, fontSize:10.5, color:C.textMuted }}>{x.s.totalTareas} tareas</div>
+                    </button>
+                  );
+                })}
+              </div>
+            </>)}
           {isMobile ? (
             <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
               <div style={{ display:"flex", gap:6, flexWrap:"wrap", fontFamily:font.body, fontSize:11, color:C.textMuted, alignItems:"center" }}>Ordenar:
@@ -6003,8 +6008,9 @@ function JuntaIndicadoresCompacto({ user, lideres, compromisos, congelados, setC
               </tbody>
             </table>
           )}
-        </>)}
-      </Card>
+          </Card>
+        </div>
+      )}
     </div>
   );
 }
