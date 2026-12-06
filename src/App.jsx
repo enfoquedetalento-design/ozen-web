@@ -15527,6 +15527,14 @@ const diasHabilesEntre = (desdeStr, hastaStr) => {
 };
 const OPER_DIAS_ENTREGA = 5;  // la fecha estimada de entrega se sugiere a 5 días hábiles (Santiago, 17 nov 2026; antes 15)
 const OPER_DIAS_ATRASO = 5;   // atraso = 5 días hábiles sin moverse (alertas, parte 3)
+// Dos fechas por orden (Santiago, 6 dic 2026): la ESTIMADA (5 días hábiles) es la meta de Operaciones y
+// la que se le promete al cliente; la MÁXIMA (15 días hábiles) es el tope interno de OZEN. Pasarse de la
+// estimada = tarde; pasarse de la máxima = grave. Las garantías tienen además un plazo LEGAL para
+// decidirse (15 días hábiles desde que se reciben, Ley 1480 art. 58) y su reloj de reparación arranca
+// el día en que se deciden.
+const OPER_DIAS_MAXIMO = 15;
+const OPER_DIAS_GARANTIA = 15;
+const OPER_DIAS_AVISO_GARANTIA = 3;  // la campana avisa cuando faltan 3 días hábiles o menos para decidir
 // Cómo queda escrita una orden en Registrar venta / Lista de ventas (campo N.º de factura). Lleva
 // el prefijo OP- para que nunca se confunda con un número de factura de Siigo.
 const operReferencia = (op) => `OP-${op.numero}`;
@@ -15590,8 +15598,8 @@ const OperPasos = ({ op, conTexto, isMobile }) => {
         const mov = (op.historial||[]).filter(h=>h.etapa===e.id && (h.accion==="creada" || h.accion==="etapa")).slice(-1)[0];
         return (
           <div key={e.id} style={{ position:"relative", textAlign:"center", padding:"0 3px", opacity:saltada(i)?0.4:1 }}>
-            {i>0 && <span style={{ position:"absolute", top:10, left:"-50%", width:"100%", height:2, background:(hecho||actual)?C.green:C.border }}/>}
-            <span style={{ position:"relative", width:22, height:22, borderRadius:"50%", display:"inline-grid", placeItems:"center", boxSizing:"border-box", background:hecho?C.green:actual?C.goldDark:"#fff", color:(hecho||actual)?"#fff":C.textMuted, border:`2px solid ${hecho?C.green:actual?C.goldDark:"rgba(26,59,82,0.2)"}`, fontFamily:font.mono, fontSize:10.5, fontWeight:700 }}>{hecho ? <Icon n="check" s={12} sw={2.6}/> : i+1}</span>
+            {i>0 && <span style={{ position:"absolute", top:10, left:"calc(-50% + 11px)", width:"calc(100% - 22px)", height:2, borderRadius:1, background:(hecho||actual)?C.green:C.border }}/>}
+            <span style={{ position:"relative", zIndex:1, width:22, height:22, margin:"0 auto", borderRadius:"50%", display:"grid", placeItems:"center", boxSizing:"border-box", lineHeight:1, background:hecho?C.green:actual?C.goldDark:"#fff", color:(hecho||actual)?"#fff":C.textMuted, border:`2px solid ${hecho?C.green:actual?C.goldDark:"rgba(26,59,82,0.2)"}`, fontFamily:font.mono, fontSize:10.5, fontWeight:700 }}>{hecho ? <Icon n="check" s={12} sw={2.6}/> : i+1}</span>
             <div style={{ fontFamily:font.body, fontSize:isMobile?10:11, fontWeight:actual?700:500, color:actual?C.text:hecho?C.green:C.textMuted, marginTop:3, lineHeight:1.2 }}>{isMobile ? e.corto : e.label}</div>
             {mov && (hecho || actual) && <div style={{ fontFamily:font.body, fontSize:10, color:C.textMuted, marginTop:1 }}>{fmtFechaCorta(mov.en)}</div>}
           </div>
@@ -15613,7 +15621,10 @@ function OperOrdenCliente({ op, stores, onCerrar }) {
     ["Fecha", operFechaLarga(op.fecha)],
     ["Cliente", op.cliente_nombre],
     ["Teléfono", op.cliente_telefono || "—"],
-    ["Fecha de entrega", operFechaLarga(operFechaEntrega(op))],
+    ...(operGarantiaPendiente(op)
+      ? [["Respuesta de la garantía", `A más tardar el ${operFechaLarga(operFechaDecidir(op))}`]]
+      : operGarantiaSinGestion(op) || !operFechaEntrega(op) ? []
+      : [["Fecha estimada de entrega", operFechaLarga(operFechaEntrega(op))], ["Fecha máxima de entrega", operFechaLarga(operFechaMaxima(op))]]),
   ];
   const tiendaTxt = op.tipo==="traslado" && op.tienda_origen_id ? `${nombreTiendaCorto(stores[op.tienda_origen_id])} → ${nombreTiendaCorto(stores[op.tienda_id])}` : nombreTiendaCorto(stores[op.tienda_id]);
   const imprimir = () => {
@@ -15721,6 +15732,7 @@ function OperNuevaOrden({ user, users, stores, clientes, onCreada, onCancelar, i
     if(!descripcion.trim()){ setMsg("Falta la descripción de la pieza y de lo que hay que hacer."); return; }
     if(!fechaEst){ setMsg("Falta la fecha de entrega."); return; }
     if(fechaEst < todayStr){ setMsg("La fecha estimada de entrega no puede ser anterior a hoy."); return; }
+    if(tipo!=="garantia" && fechaEst > sumarDiasHabiles(todayStr, OPER_DIAS_MAXIMO)){ setMsg(`La fecha estimada no puede pasar de la fecha máxima (${OPER_DIAS_MAXIMO} días hábiles: ${fechaCorta(sumarDiasHabiles(todayStr, OPER_DIAS_MAXIMO))}).`); return; }
     // Una orden no puede quedar en $0: o lleva valor, o se marca "No aplica" (pedido de Santiago).
     if(pago==="debe" && Number(valor||0)<=0){ setMsg("Falta el valor. Si todavía no se sabe, marca \"Valor por definir\"; si no se cobra, \"No aplica\"."); return; }
     setGuardando(true);
@@ -15783,8 +15795,11 @@ function OperNuevaOrden({ user, users, stores, clientes, onCreada, onCancelar, i
           </div>
         </div>
         <CurrencyField label="Valor" value={pago!=="debe"?"":valor} onChange={setValor} disabled={pago!=="debe"} placeholder={pago==="no_aplica"?"No aplica":pago==="por_definir"?"Por definir":""}/>
-        <Field label={`Fecha de entrega (sugerida: ${OPER_DIAS_ENTREGA} días hábiles)`} type="date" value={fechaEst} onChange={setFechaEst}/>
+        {tipo==="garantia"
+          ? <div style={{ fontFamily:font.body, fontSize:12.5, color:C.textMuted, lineHeight:1.45, alignSelf:"center" }}>Decidir la garantía a más tardar: <strong style={{ color:C.text }}>{operFechaLarga(sumarDiasHabiles(todayStr, OPER_DIAS_GARANTIA))}</strong></div>
+          : <Field label="Fecha estimada de entrega" type="date" value={fechaEst} onChange={setFechaEst}/>}
       </div>
+      {tipo!=="garantia" && <div style={{ fontFamily:font.body, fontSize:12, color:C.textMuted, margin:"-6px 0 14px" }}>Fecha máxima de entrega: <strong style={{ color:C.text }}>{operFechaLarga(sumarDiasHabiles(todayStr, OPER_DIAS_MAXIMO))}</strong></div>}
       {pago==="debe" && <div style={{ fontFamily:font.body, fontSize:12, color:C.textMuted, margin:"-6px 0 14px" }}>La orden queda como <strong>Debe</strong>. Se cobra en cualquier momento con el botón "Cobrar" de la orden, que lleva a Registrar venta. No se puede entregar sin cobrarla.</div>}
       {pago==="por_definir" && <div style={{ fontFamily:font.body, fontSize:12, color:C.textMuted, margin:"-6px 0 14px" }}>Cuando el taller diga cuánto cuesta, se le pone el valor desde la orden ("Poner valor") y queda en <strong>Debe</strong>. No se puede entregar sin cobrarla.</div>}
       {msg && <div style={{ fontFamily:font.body, fontSize:13, color:C.red, background:C.redDim, borderRadius:8, padding:"9px 12px", marginBottom:12 }}>{msg}</div>}
@@ -15815,6 +15830,9 @@ function OperOrdenCard({ op, stores, user, users, liderId, abierto, onToggle, on
   const quien = esTienda ? (users.find(u=>String(u.id)===String(quienId))?.name || "") : user.name;
   const personas = users.filter(esVendedorPosible).sort((a,b)=>(a.name||"").localeCompare(b.name||""));
   const garantiaPendiente = op.tipo==="garantia" && !op.garantia_decision && !cerrada;
+  // Llegar a "Lista en tienda" después de la fecha máxima es grave: pide el motivo.
+  const fechaMax = operFechaMaxima(op);
+  const pasaMaximo = siguiente?.id==="lista" && !operGarantiaSinGestion(op) && !!fechaMax && todayStr > fechaMax;
   const abrirModo = (m) => { setMsg(""); setTexto(""); setDecision(""); setModo(prev=>prev===m?null:m); };
   // Todo cambio se guarda SOLO si la orden sigue en la etapa que se está viendo: si otra persona
   // ya la movió desde otro computador, no se pisa — se avisa y se recarga la lista.
@@ -15832,8 +15850,9 @@ function OperOrdenCard({ op, stores, user, users, liderId, abierto, onToggle, on
   const avanzar = async () => {
     if(!siguiente) return;
     if(siguiente.id==="entregada" && operDebePlata(op)){ setMsg("No se puede entregar sin cobrarla primero."); return; }
+    if(pasaMaximo && !texto.trim()){ setMsg("Esta orden pasó su fecha máxima: escribe el motivo del retraso."); return; }
     const ahora = new Date().toISOString();
-    const ok = await guardarCambio({ etapa:siguiente.id, etapa_desde:ahora, cerrada_en:siguiente.id==="entregada"?ahora:null, ...(siguiente.id==="lista"?{ lista_en:ahora }:{}) }, { accion:"etapa", etapa:siguiente.id });
+    const ok = await guardarCambio({ etapa:siguiente.id, etapa_desde:ahora, cerrada_en:siguiente.id==="entregada"?ahora:null, ...(siguiente.id==="lista"?{ lista_en:ahora }:{}) }, { accion:"etapa", etapa:siguiente.id, ...(pasaMaximo ? { nota:`Pasó la fecha máxima — ${texto.trim()}` } : {}) });
     if(ok && siguiente.id==="entregada") sonidoTareaCumplida();
   };
   const devolver = async () => {
@@ -15912,7 +15931,9 @@ function OperOrdenCard({ op, stores, user, users, liderId, abierto, onToggle, on
             <OperPasos op={op}/>
           </span>
           <span style={{ display:"inline-flex", flexDirection:"column", alignItems:isMobile?"flex-start":"flex-end", gap:3, minWidth:isMobile?0:92 }}>
-            <span style={{ fontFamily:font.body, fontSize:12, color:C.textSub, whiteSpace:"nowrap" }}>Entrega <strong>{fechaCorta(vence)}</strong></span>
+            {garantiaPendiente
+              ? <span style={{ fontFamily:font.body, fontSize:12, color:C.textSub, whiteSpace:"nowrap" }}>Decidir <strong>{fechaCorta(operFechaDecidir(op))}</strong></span>
+              : vence && <span style={{ fontFamily:font.body, fontSize:12, color:C.textSub, whiteSpace:"nowrap" }}>Entrega <strong>{fechaCorta(vence)}</strong></span>}
             <OperTiempoBadge op={op}/>
           </span>
           <Icon n="down" s={16} style={{ color:C.textMuted, transition:"transform .25s ease", transform:abierto?"rotate(180deg)":"none" }}/>
@@ -15928,11 +15949,17 @@ function OperOrdenCard({ op, stores, user, users, liderId, abierto, onToggle, on
             {dato("Teléfono", op.cliente_telefono || "—")}
             {dato("Atendió", op.asesor_nombre || "—")}
             {dato("Recibida el", operFechaLarga(op.fecha))}
-            {dato("Fecha de entrega", <span style={{ display:"inline-flex", flexWrap:"wrap", gap:6, alignItems:"center" }}>
-              <strong>{operFechaLarga(vence)}</strong>
-              <OperTiempoBadge op={op}/>
-              {op.reprogramada && op.fecha_entrega_original && <span style={{ fontSize:11, color:C.textMuted }}>(era el {fechaCorta(op.fecha_entrega_original)})</span>}
-            </span>)}
+            {garantiaPendiente
+              ? dato("Decidir la garantía", <span style={{ display:"inline-flex", flexWrap:"wrap", gap:6, alignItems:"center" }}>
+                  <strong>{operFechaLarga(operFechaDecidir(op))}</strong>
+                  <OperTiempoBadge op={op}/>
+                </span>)
+              : dato("Fecha de entrega", vence ? <span style={{ display:"inline-flex", flexWrap:"wrap", gap:6, alignItems:"center" }}>
+                  <strong>{operFechaLarga(vence)}</strong>
+                  <OperTiempoBadge op={op}/>
+                  {op.reprogramada && operFechaMeta(op) && operFechaMeta(op)!==vence && <span style={{ fontSize:11, color:C.textMuted }}>(era el {fechaCorta(operFechaMeta(op))})</span>}
+                  {fechaMax && !operGarantiaSinGestion(op) && <span style={{ fontSize:11, color:C.textMuted }}>máx. {fechaCorta(fechaMax)}</span>}
+                </span> : "—")}
             {dato("Valor", <span style={{ fontFamily:font.mono, fontWeight:700, color:op.estado_pago==="por_definir"?C.amber:C.text }}>{operValorTexto(op)}</span>)}
             <div style={{ minWidth:0 }}>
               <div style={{ fontFamily:font.body, fontSize:10.5, letterSpacing:"0.08em", textTransform:"uppercase", color:C.textMuted, marginBottom:2 }}>Estado de pago</div>
@@ -15964,13 +15991,14 @@ function OperOrdenCard({ op, stores, user, users, liderId, abierto, onToggle, on
               ? <Btn sm variant="success" onClick={avisarWhatsApp}><Icon n="phone" s={14}/>Avisar por WhatsApp</Btn>
               : <span style={{ display:"inline-flex", alignItems:"center", fontFamily:font.body, fontSize:12, color:C.textMuted }}>Sin teléfono para avisar</span>)}
             {op.estado_pago==="debe" && Number(op.valor)>0 && op.etapa!=="cancelada" && puede("operaciones.externas.cobrar") && <Btn sm variant="success" onClick={()=>onCobrar(op)} disabled={ocupado}><Icon n="cash" s={14}/>Cobrar {fmtCOP(op.valor)}</Btn>}
-            {!cerrada && !operCumplida(op) && puede("operaciones.externas.fecha") && <Btn sm variant="ghost" onClick={()=>{ abrirModo("fecha"); setNuevaFecha(vence); }} disabled={ocupado}><Icon n="cal" s={14}/>Cambiar fecha de entrega</Btn>}
+            {!cerrada && !operCumplida(op) && !garantiaPendiente && vence && puede("operaciones.externas.fecha") && <Btn sm variant="ghost" onClick={()=>{ abrirModo("fecha"); setNuevaFecha(vence); }} disabled={ocupado}><Icon n="cal" s={14}/>Cambiar fecha de entrega</Btn>}
             {anterior && puede("operaciones.externas.devolver") && <Btn sm variant="ghost" onClick={()=>abrirModo("devolver")} disabled={ocupado}>Devolver una etapa</Btn>}
             {!cerrada && puede("operaciones.externas.cancelar") && <Btn sm variant="danger" onClick={()=>abrirModo("cancelar")} disabled={ocupado}>Cancelar orden</Btn>}
           </div>
           {modo==="avanzar" && siguiente && (
             <div style={cajaAccion}>
               <div style={{ fontFamily:font.body, fontSize:13.5, color:C.text, marginBottom:10 }}>¿Confirmas que la orden <strong>{op.numero}</strong> pasa a <strong>{siguiente.label}</strong>?</div>
+              {pasaMaximo && <Field label="Motivo del retraso" value={texto} onChange={setTexto}/>}
               <div style={{ display:"flex", gap:8 }}><Btn sm variant="success" onClick={avanzar} disabled={ocupado}>{ocupado ? "Guardando…" : "Sí, confirmar"}</Btn><Btn sm variant="ghost" onClick={()=>setModo(null)} disabled={ocupado}>No</Btn></div>
             </div>
           )}
@@ -16143,7 +16171,7 @@ function OperacionesExternasScreen({ user, users, stores, ops, setOps, sols, ven
   const [tiposF, setTiposF] = useState([]);
   const [tiendasF, setTiendasF] = useState([]);
   const [q, setQ] = useState("");
-  const [vista, setVista] = useState("lista");
+  const [vista, setVista] = useState("tablero");
   const [limite, setLimite] = useState(40);
   const [quienId, setQuienId] = useState("");
   useOperFoco(foco, "ext", onFocoUsado, (id)=>{ setFase("abiertas"); setTiposF([]); setTiendasF([]); setQ(""); setVista("lista"); setAbiertoId(id); });
@@ -16168,7 +16196,7 @@ function OperacionesExternasScreen({ user, users, stores, ops, setOps, sols, ven
   // Fichas de estado (cada una con su condición) y el resto de filtros (tienda, tipo, búsqueda).
   const FICHAS_EXT = [
     { id:"abiertas",     label:"Abiertas",             f:op=>!operCerrada(op) },
-    { id:"vencidas",     label:"Vencidas",             f:op=>operTiempo(op)==="vencida", alerta:true },
+    { id:"vencidas",     label:"Vencidas",             f:op=>OPER_TIEMPO_ABIERTA_MAL.has(operTiempo(op)), alerta:true },
     { id:"vence_hoy",    label:"Vencen hoy",           f:op=>operTiempo(op)==="vence_hoy", alerta:true },
     { id:"listas",       label:"Listas para entregar", f:op=>!operCerrada(op) && OPER_ETAPAS_ESPERA_CLIENTE.has(op.etapa) },
     { id:"sin_reclamar", label:"Sin reclamar",         f:operSinReclamar, alerta:true },
@@ -16248,7 +16276,7 @@ function OperacionesExternasScreen({ user, users, stores, ops, setOps, sols, ven
                   <OperTiempoBadge op={op}/>
                 </div>
                 <div style={{ fontSize:12.5, color:C.text, marginTop:4, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{op.cliente_nombre}</div>
-                <div style={{ display:"flex", alignItems:"center", gap:6, fontSize:11.5, color:C.textMuted, marginTop:3 }}><PuntoTienda color={colorTienda(stores[op.tienda_id])} size={7}/>{nombreTiendaCorto(stores[op.tienda_id])} · entrega {fechaCorta(operFechaEntrega(op))}</div>
+                <div style={{ display:"flex", alignItems:"center", gap:6, fontSize:11.5, color:C.textMuted, marginTop:3 }}><PuntoTienda color={colorTienda(stores[op.tienda_id])} size={7}/>{nombreTiendaCorto(stores[op.tienda_id])} · {operTextoFecha(op)}</div>
               </div>
             )}/>
         : filtradas.length===0
@@ -16472,7 +16500,7 @@ function OperacionesInternasScreen({ user, users, stores, ops, sols, setSols, on
   const [filtro, setFiltro] = useState("abiertas");
   const [tiposF, setTiposF] = useState([]);
   const [tiendasF, setTiendasF] = useState([]);
-  const [vista, setVista] = useState("lista");
+  const [vista, setVista] = useState("tablero");
   const [q, setQ] = useState("");
   const [limite, setLimite] = useState(40);
   const [quienId, setQuienId] = useState("");
@@ -16591,44 +16619,77 @@ const OPER_ETAPAS_ESPERA_CLIENTE = new Set(["lista","recibido","llego"]);
 const operMemoCol = new Map();
 const operFechaCol = (iso) => { if(!iso) return todayStr; let v = operMemoCol.get(iso); if(!v){ v = fmt(new Date(iso)); operMemoCol.set(iso, v); } return v; };
 const operSinReclamar = (op) => !operCerrada(op) && OPER_ETAPAS_ESPERA_CLIENTE.has(op.etapa) && diasEntre(op.fecha, todayStr) >= OPER_DIAS_RECLAMAR;
-// ── Fecha de entrega y "a tiempo" (18 nov 2026, pedido de Santiago) ──
-// Toda orden tiene fecha de entrega: se sugiere a 5 días hábiles al crearla y quien la crea la puede
-// cambiar ahí sin que cuente en contra. DESPUÉS de creada solo el líder o Master la cambian, y la
-// orden queda "reprogramada" = No a tiempo (como una tarea reabierta en La Junta). "Cumplida" =
-// llegó a "Lista en tienda" (`lista_en`); es a tiempo si eso pasó en o antes de la fecha y nunca se
-// reprogramó. Las órdenes viejas sin fecha guardada usan su fecha de recibo + 5 días hábiles.
-const operFechaEntrega = (op) => op.fecha_estimada_entrega || sumarDiasHabiles(op.fecha, OPER_DIAS_ENTREGA);
+// ── Fechas y "a tiempo" (18 nov 2026; dos fechas desde el 6 dic 2026, pedido de Santiago) ──
+// Cada orden tiene la fecha ESTIMADA (meta: 5 días hábiles; quien la crea la puede ajustar sin pasarse
+// de la máxima) y la MÁXIMA (15 días hábiles). Se mide cuándo llegó a "Lista en tienda" (`lista_en`)
+// contra la estimada ORIGINAL: ≤ estimada = a tiempo; ≤ máxima = tarde; después = grave. Cambiar la
+// fecha de entrega (reprogramar) le avisa al cliente pero NO cambia la medición. Las órdenes viejas sin
+// fecha guardada usan su fecha de recibo + 5 días hábiles.
+// GARANTÍAS: primero hay que decidirlas (plazo legal: 15 días hábiles desde que se reciben). Si se
+// cubren o se les hace arreglo, las dos fechas se cuentan desde el día de la decisión. Si no se cubren
+// y no se les hace arreglo, no entran a la medición de tiempos.
+const operGarantiaPendiente = (op) => op.tipo==="garantia" && !op.garantia_decision;
+const operFechaDecidir = (op) => op.tipo==="garantia" ? sumarDiasHabiles(op.fecha, OPER_DIAS_GARANTIA) : null;
+const operInicioReloj = (op) => op.tipo==="garantia" ? (op.garantia_decidida_en ? operFechaCol(op.garantia_decidida_en) : null) : op.fecha;
+const operFechaMeta = (op) => {
+  if(op.tipo==="garantia"){ const i = operInicioReloj(op); return i ? sumarDiasHabiles(i, OPER_DIAS_ENTREGA) : null; }
+  return op.fecha_entrega_original || op.fecha_estimada_entrega || sumarDiasHabiles(op.fecha, OPER_DIAS_ENTREGA);
+};
+const operFechaMaxima = (op) => {
+  const i = operInicioReloj(op); if(!i) return null;
+  const max = sumarDiasHabiles(i, OPER_DIAS_MAXIMO), meta = operFechaMeta(op);
+  return meta && meta > max ? meta : max;
+};
+// La fecha que se le muestra al cliente (si se reprogramó, la nueva).
+const operFechaEntrega = (op) => {
+  if(op.tipo==="garantia"){ if(!op.garantia_decidida_en) return null; return op.reprogramada && op.fecha_estimada_entrega ? op.fecha_estimada_entrega : operFechaMeta(op); }
+  return op.fecha_estimada_entrega || operFechaMeta(op);
+};
+const operTextoFecha = (op) => operGarantiaPendiente(op) ? `decidir ${fechaCorta(operFechaDecidir(op))}` : operFechaEntrega(op) ? `entrega ${fechaCorta(operFechaEntrega(op))}` : "";
 const operCumplida = (op) => !!op.lista_en || op.etapa==="lista" || op.etapa==="entregada";
 const operTiempo = (op) => {
-  if(op.etapa==="cancelada") return null;
-  const vence = operFechaEntrega(op);
-  if(operCumplida(op)){ if(!op.lista_en) return null; return (!op.reprogramada && operFechaCol(op.lista_en) <= vence) ? "a_tiempo" : "no_a_tiempo"; }
-  if(todayStr > vence) return "vencida";
-  if(op.reprogramada) return "reprogramada";
-  return todayStr===vence ? "vence_hoy" : "en_plazo";
+  if(op.etapa==="cancelada" || operGarantiaSinGestion(op)) return null;
+  if(operGarantiaPendiente(op)){
+    if(operCerrada(op)) return null;
+    const d = operFechaDecidir(op);
+    return todayStr > d ? "decision_vencida" : todayStr===d ? "decide_hoy" : null;
+  }
+  const meta = operFechaMeta(op), max = operFechaMaxima(op);
+  if(!meta) return null;
+  if(operCumplida(op)){ if(!op.lista_en) return null; const f = operFechaCol(op.lista_en); return f <= meta ? "a_tiempo" : f <= max ? "tarde" : "grave"; }
+  if(todayStr > max) return "grave_abierta";
+  if(todayStr > meta) return "vencida";
+  return todayStr===meta ? "vence_hoy" : "en_plazo";
 };
 const OPER_TIEMPO = {
-  a_tiempo:     { label:"A tiempo",                   color:C.green },
-  no_a_tiempo:  { label:"No a tiempo",                color:C.red },
-  vencida:      { label:"Vencida",                    color:C.red },
-  vence_hoy:    { label:"Vence hoy",                  color:C.amber },
-  reprogramada: { label:"Reprogramada · No a tiempo", color:C.amber },
+  a_tiempo:         { label:"A tiempo",                  color:C.green },
+  tarde:            { label:"Tarde",                     color:C.amber },
+  grave:            { label:"Grave · pasó la máxima",    color:C.red },
+  vencida:          { label:"Vencida",                   color:C.amber },
+  grave_abierta:    { label:"Grave · pasó la máxima",    color:C.red },
+  vence_hoy:        { label:"Vence hoy",                 color:C.amber },
+  decide_hoy:       { label:"Decidir hoy",               color:C.amber },
+  decision_vencida: { label:"Plazo legal vencido",       color:C.red },
 };
+// Abiertas que ya van mal (ficha "Vencidas" de la lista).
+const OPER_TIEMPO_ABIERTA_MAL = new Set(["vencida","grave_abierta","decision_vencida"]);
 const OperTiempoBadge = ({ op, sm=true }) => { const t = OPER_TIEMPO[operTiempo(op)]; return t ? <Badge color={t.color} sm={sm}>{t.label}</Badge> : null; };
 const operIntAtrasada = (s) => operIntAbierta(s) && diasHabilesEntre(operFechaCol(s.estado_desde), todayStr) >= OPER_DIAS_ATRASO;
 
 // ── SCREEN: Operaciones · Indicadores (rediseño 18 nov 2026) ─────────────────
-// Mide el trabajo del líder de Operaciones con una sola pregunta: ¿se cumplió a tiempo? Meta 90%
-// (verde ≥90, ámbar 70-89, rojo <70) — decisiones de Santiago.
-//  · EXTERNAS: de las órdenes que DEBÍAN estar listas en el periodo (por su fecha de entrega
-//    original), cuántas llegaron a "Lista en tienda" a tiempo y sin cambio de fecha (operTiempo).
-//    Las que siguen abiertas y ya pasaron su fecha cuentan como no a tiempo; las que aún no vencen
-//    no cuentan todavía. Las cerradas del Excel no tienen fecha de "Lista": no cuentan.
+// Mide el trabajo del líder de Operaciones con una sola pregunta: ¿se cumplió a tiempo? Meta 80%
+// (verde ≥80, ámbar 70-79, rojo <70) — decisiones de Santiago (80% desde el 6 dic 2026; antes 90%).
+//  · EXTERNAS: de las órdenes que DEBÍAN estar listas en el periodo (por su fecha estimada
+//    original), cuántas llegaron a "Lista en tienda" a tiempo, cuántas tarde (antes de la máxima) y
+//    cuántas graves (después de la máxima) (operTiempo). Las que siguen abiertas y ya pasaron su fecha
+//    cuentan como tarde o grave; las que aún no vencen no cuentan todavía. Las cerradas del Excel no
+//    tienen fecha de "Lista": no cuentan. Aparte, las garantías: cuántas se decidieron dentro del plazo
+//    legal (15 días hábiles), en el mes en que se les vencía ese plazo.
 //  · INTERNAS: de las que se vencían en el periodo (creación + 5 días hábiles), cuántas se cerraron
 //    (completadas o rechazadas) dentro de esos 5 días hábiles.
 // Trae SOLO las columnas que necesita, de los últimos 12 meses + lo abierto, de a 1000 filas, y lo
 // recuerda 5 minutos (tope de descarga de Supabase).
-const OPER_META = 90;
+const OPER_META = 80;
 const operColorMeta = (p) => p===null || p===undefined ? C.textMuted : p>=OPER_META ? C.green : p>=70 ? C.amber : C.red;
 const operIndCache = { t:0, ext:null, int:null };
 const operTraerColumnas = async (tabla, cols, filtro) => {
@@ -16642,8 +16703,16 @@ const operTraerColumnas = async (tabla, cols, filtro) => {
   return todas;
 };
 const operVenceInt = (s) => sumarDiasHabiles(s.fecha, OPER_DIAS_ATRASO);
-const operMesExt = (op) => (op.fecha_entrega_original || operFechaEntrega(op)).slice(0,7);
-const operEvalExt = (op) => { if(op.etapa==="cancelada") return null; const t = operTiempo(op); return t==="a_tiempo" ? true : (t==="no_a_tiempo"||t==="vencida"||t==="reprogramada") ? false : null; };
+const operMesExt = (op) => (operFechaMeta(op) || op.fecha).slice(0,7);
+const operEvalExt = (op) => { const t = operTiempo(op); return t==="a_tiempo" ? "ok" : (t==="tarde"||t==="vencida") ? "tarde" : (t==="grave"||t==="grave_abierta") ? "grave" : null; };
+// Garantías: ¿se decidieron dentro del plazo legal? (null = todavía no se puede saber)
+const operEvalGarantia = (op) => {
+  if(op.tipo!=="garantia" || op.etapa==="cancelada") return null;
+  const d = operFechaDecidir(op);
+  if(op.garantia_decidida_en) return operFechaCol(op.garantia_decidida_en) <= d;
+  if(operCerrada(op)) return null;
+  return todayStr > d ? false : null;
+};
 const operEvalInt = (s) => { const v = operVenceInt(s); if(s.estado==="completada"||s.estado==="rechazada") return s.cerrada_en ? operFechaCol(s.cerrada_en) <= v : null; return todayStr > v ? false : null; };
 const operMesesAtras = (n) => { const h = toColombiaDate(); const l = []; for(let i=n-1;i>=0;i--){ const d = new Date(h.getFullYear(), h.getMonth()-i, 1); l.push(`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`); } return l; };
 const operNombreMes = (k, largo) => { const m = MESES_LARGO[+k.slice(5,7)-1]; return largo ? `${m} ${k.slice(0,4)}` : m.slice(0,3); };
@@ -16716,7 +16785,7 @@ function OperacionesIndicadoresScreen({ stores, isMobile, embebido }) {
     const desde = sumarDias(`${operMesesAtras(12)[0]}-01`, -20);
     try {
       const [ext, int] = await Promise.all([
-        operTraerColumnas("operaciones_externas", "id,numero,tipo,tienda_id,etapa,fecha,fecha_estimada_entrega,fecha_entrega_original,reprogramada,lista_en,cerrada_en,estado_pago,valor",
+        operTraerColumnas("operaciones_externas", "id,numero,tipo,tienda_id,etapa,fecha,fecha_estimada_entrega,fecha_entrega_original,reprogramada,lista_en,cerrada_en,estado_pago,valor,garantia_decision,garantia_con_arreglo,garantia_decidida_en",
           (q)=>q.or(`fecha.gte.${desde},etapa.not.in.(entregada,cancelada)`)),
         operTraerColumnas("operaciones_internas", "id,tipo,tienda_id,estado,fecha,estado_desde,cerrada_en",
           (q)=>q.or(`fecha.gte.${desde},estado.in.(nueva,en_gestion)`)),
@@ -16737,10 +16806,14 @@ function OperacionesIndicadoresScreen({ stores, isMobile, embebido }) {
     : meses12.slice(12-2*Number(periodo), 12-Number(periodo));
   const stats = (l, keys) => {
     const set = new Set(keys);
-    let ok = 0, n = 0;
-    l.forEach(x=>{ if(!set.has(mesDe(x))) return; const r = evalua(x); if(r===null) return; n++; if(r) ok++; });
-    return { ok, n, pct: n ? Math.round(ok*100/n) : null };
+    let ok = 0, n = 0, tarde = 0, grave = 0;
+    l.forEach(x=>{ if(!set.has(mesDe(x))) return; const r = evalua(x); if(r===null) return; n++; if(r===true||r==="ok") ok++; else if(r==="tarde") tarde++; else if(r==="grave") grave++; });
+    return { ok, n, tarde, grave, pct: n ? Math.round(ok*100/n) : null };
   };
+  // Garantías: decididas dentro del plazo legal, en el mes en que se les vencía.
+  const garPeriodo = (()=>{ if(!esExt) return null; let ok = 0, n = 0; lista.forEach(op=>{ if(op.tipo!=="garantia" || !periodoMeses.includes(operFechaDecidir(op).slice(0,7))) return; const r = operEvalGarantia(op); if(r===null) return; n++; if(r) ok++; }); return { ok, n, pct: n ? Math.round(ok*100/n) : null }; })();
+  const garVencidas = esExt ? lista.filter(op=>operTiempo(op)==="decision_vencida").length : 0;
+  const garPorVencer = esExt ? lista.filter(op=>operGarantiaPendiente(op) && !operCerrada(op) && todayStr <= operFechaDecidir(op) && diasHabilesEntre(todayStr, operFechaDecidir(op)) <= OPER_DIAS_AVISO_GARANTIA).length : 0;
   const actual = stats(lista, periodoMeses), previo = stats(lista, anterior);
   const delta = actual.pct!==null && previo.pct!==null ? actual.pct - previo.pct : null;
   const porMes = meses6.map(k=>({ k, ...stats(lista, [k]) }));
@@ -16758,9 +16831,11 @@ function OperacionesIndicadoresScreen({ stores, isMobile, embebido }) {
   const ahora = esExt
     ? [
         { l:"Abiertas", n:lista.filter(op=>!operCerrada(op)).length },
-        { l:"Vencidas", n:lista.filter(op=>operTiempo(op)==="vencida").length, c:C.red },
+        { l:"Vencidas", n:lista.filter(op=>operTiempo(op)==="vencida").length, c:C.amber },
+        { l:"Graves", n:lista.filter(op=>operTiempo(op)==="grave_abierta").length, c:C.red },
         { l:"Vencen hoy", n:lista.filter(op=>operTiempo(op)==="vence_hoy").length, c:C.amber },
         { l:"Sin reclamar", n:lista.filter(operSinReclamar).length, c:C.red },
+        { l:"Garantías sin decidir", n:garVencidas, c:C.red },
       ]
     : [
         { l:"Abiertas", n:lista.filter(operIntAbierta).length },
@@ -16798,6 +16873,7 @@ function OperacionesIndicadoresScreen({ stores, isMobile, embebido }) {
                   <div style={{ fontSize:12.5, color:C.textMuted }}>{esExt ? "Órdenes listas a tiempo" : "Solicitudes cerradas a tiempo"} · {nombrePeriodo}</div>
                   <div style={{ fontFamily:font.mono, fontSize:38, fontWeight:700, lineHeight:1.1, color:operColorMeta(actual.pct) }}>{actual.pct===null ? "—" : `${actual.pct}%`}</div>
                   <div style={{ fontSize:13, color:C.text }}>{actual.n ? `${actual.ok} de ${actual.n} ${esExt ? "a tiempo" : `en ${OPER_DIAS_ATRASO} días hábiles o menos`}` : "Todavía no hay casos que medir en este periodo"}</div>
+                  {esExt && actual.n>0 && <div style={{ fontSize:12.5, marginTop:3 }}><span style={{ color:actual.tarde?C.amber:C.textMuted, fontWeight:700 }}>{actual.tarde} tarde</span> · <span style={{ color:actual.grave?C.red:C.textMuted, fontWeight:700 }}>{actual.grave} {actual.grave===1?"grave":"graves"}</span></div>}
                   {delta!==null && <div style={{ fontSize:12.5, marginTop:4 }}><span style={{ color:delta>=0?C.green:C.red, fontWeight:700 }}>{delta>=0?"▲":"▼"} {Math.abs(delta)} puntos</span> <span style={{ color:C.textMuted }}>frente al periodo anterior ({previo.pct}%)</span></div>}
                   <div style={{ fontSize:12, color:C.textMuted, marginTop:4 }}>{prom===null ? "" : `En promedio ${prom.toFixed(1).replace(".",",")} días hábiles ${esExt ? "hasta Lista en tienda" : "para cerrarse"}`}</div>
                 </div>
@@ -16808,6 +16884,21 @@ function OperacionesIndicadoresScreen({ stores, isMobile, embebido }) {
               </Card>
             </div>
             <div style={{ display:"grid", gridTemplateColumns:isMobile?"1fr":"repeat(3, minmax(0,1fr))", gap:12 }}>
+              {esExt && garPeriodo && (
+                <Card style={{ gridColumn:"1 / -1", display:"flex", alignItems:"center", gap:18, flexWrap:"wrap" }}>
+                  <IndAnillo pct={garPeriodo.pct} size={84}/>
+                  <div style={{ fontFamily:font.body, minWidth:0, flex:"1 1 260px" }}>
+                    <div style={{ fontSize:12.5, color:C.textMuted }}>Garantías decididas a tiempo · {nombrePeriodo}</div>
+                    <div style={{ display:"flex", alignItems:"baseline", gap:10, flexWrap:"wrap" }}>
+                      <span style={{ fontFamily:font.mono, fontSize:28, fontWeight:700, color:garPeriodo.pct===null ? C.textMuted : garPeriodo.pct===100 ? C.green : C.red }}>{garPeriodo.pct===null ? "—" : `${garPeriodo.pct}%`}</span>
+                      <span style={{ fontSize:13, color:C.text }}>{garPeriodo.n ? `${garPeriodo.ok} de ${garPeriodo.n}` : "Sin garantías en este periodo"}</span>
+                    </div>
+                    <div style={{ fontSize:12.5, color:C.textMuted, marginTop:3 }}>
+                      <strong style={{ color:garVencidas?C.red:C.text }}>{garVencidas}</strong> vencidas · <strong style={{ color:garPorVencer?C.amber:C.text }}>{garPorVencer}</strong> por vencer
+                    </div>
+                  </div>
+                </Card>
+              )}
               <Card>{titulo("Por tienda")}<IndBarrasH filas={porTienda}/></Card>
               <Card>{titulo("Por tipo")}<IndBarrasH filas={porTipo}/></Card>
               <Card>
@@ -16888,9 +16979,17 @@ const operItemsCampana = (ops, stores, onIr) => {
     const tienda = nombreTiendaCorto(stores[op.tienda_id]);
     const base = { key:`ext-${op.id}`, titulo:`N° ${op.numero} · ${operTipoLabel(op.tipo)} · ${op.cliente_nombre||""}`, onClick:onIr ? ()=>onIr("ext", op.id) : undefined };
     if(operSinReclamar(op)){ lista.push({ ...base, orden:0, sub:`${tienda} · Llamar al cliente${op.cliente_telefono?`: ${op.cliente_telefono}`:""}`, badge:{ color:C.red, label:`Sin reclamar · ${diasEntre(op.fecha, todayStr)} días` }, urgente:true }); return; }
-    if(operCumplida(op)) return;
-    const vence = operFechaEntrega(op);
-    if(todayStr > vence){ const d = diasHabilesEntre(vence, todayStr); lista.push({ ...base, orden:1, sub:`${tienda} · Debía estar lista el ${fechaCorta(vence)}`, badge:{ color:C.red, label:`Vencida · ${d} ${d===1?"día háb.":"días háb."}` }, urgente:true }); }
+    if(operGarantiaPendiente(op)){
+      const d = operFechaDecidir(op);
+      if(todayStr > d){ const n = diasHabilesEntre(d, todayStr); lista.push({ ...base, orden:0, sub:`${tienda} · Decidir garantía: ${fechaCorta(d)}`, badge:{ color:C.red, label:`Sin decidir · ${n} ${n===1?"día háb.":"días háb."} tarde` }, urgente:true }); }
+      else { const n = diasHabilesEntre(todayStr, d); if(n <= OPER_DIAS_AVISO_GARANTIA) lista.push({ ...base, orden:1, sub:`${tienda} · Decidir garantía: ${fechaCorta(d)}`, badge:{ color:n<=1?C.amber:C.gold, label:n===0?"Decidir hoy":`Decidir en ${n} ${n===1?"día háb.":"días háb."}` }, urgente:n<=1 }); }
+      return;
+    }
+    if(operCumplida(op) || operGarantiaSinGestion(op)) return;
+    const vence = operFechaMeta(op), max = operFechaMaxima(op);
+    if(!vence) return;
+    if(todayStr > max){ const d = diasHabilesEntre(max, todayStr); lista.push({ ...base, orden:0, sub:`${tienda} · Máxima: ${fechaCorta(max)}`, badge:{ color:C.red, label:`Grave · ${d} ${d===1?"día háb.":"días háb."}` }, urgente:true }); }
+    else if(todayStr > vence){ const d = diasHabilesEntre(vence, todayStr); lista.push({ ...base, orden:1, sub:`${tienda} · Estimada: ${fechaCorta(vence)} · máx. ${fechaCorta(max)}`, badge:{ color:C.red, label:`Vencida · ${d} ${d===1?"día háb.":"días háb."}` }, urgente:true }); }
     else if(vence===todayStr) lista.push({ ...base, orden:2, sub:`${tienda} · Debe quedar lista hoy`, badge:{ color:C.amber, label:"Vence hoy" }, urgente:true });
     else if(vence===manana) lista.push({ ...base, orden:3, sub:`${tienda} · Debe quedar lista el ${fechaCorta(vence)}`, badge:{ color:C.gold, label:"Vence mañana" } });
   });
