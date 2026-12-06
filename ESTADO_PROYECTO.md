@@ -1245,6 +1245,12 @@ Pedido de Santiago: el módulo más intuitivo.
     renglón además de agregar el medio; si no, la plata quedaba en el día de la venta y el N.º se
     perdía. Lista de ventas: el registro de la factura muestra "3321 · 3351" y el de la Notacrédito
     "3351 · 3321"; el registro del día de la venta ya no muestra los medios del excedente.
+  - **Campaña de Navidad (6 dic 2026 – 15 ene 2027):** dos promociones nuevas en `PROMOCIONES`:
+    🎄 Dije de navidad (total a pagar desde $299.000) y 🎁 Bono navideño (desde $349.000; el bono es
+    para la siguiente compra, al usarlo se registra como descuento). Solo ventas normales. Una venta
+    puede llevar varias: `ventas.promocion` guarda los id separados por coma (`promosDeVenta`,
+    `promoAlcanza` con `minimo`). En Registrar el botón se habilita solo si el total alcanza; en la
+    venta se marca/quita cada una; Lista y Consultas (filtro Promoción) las leen todas. Sin SQL nuevo.
   - **Historial de ventas de los Excel en Consultas (27 nov):** tabla aparte `ventas_historico`
     (sql/ventas_historico.sql + 4 partes de datos, que NO van a git) con las ventas de jul 2021 a
     jul 2026 de los 4 Excel, agrupadas por día/tienda/asesor/tipo/medio con `n` = N.º de ventas.
