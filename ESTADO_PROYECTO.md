@@ -1016,6 +1016,15 @@ descargarlo no entra). Corrido en práctica el 18 nov: 395 + 318 cargadas.
 Cuando Santiago diga que Operaciones está listo, se publica en `main` junto con Permisos (ver la
 sección de Permisos: lo prepara ese chat).
 
+### Operaciones · Dos fechas de entrega y plazo legal de garantías (6 dic 2026) — en `staging`
+- Cada orden tiene **fecha estimada** (5 días hábiles: meta de Operaciones y lo que se le promete al cliente) y **fecha máxima** (15 días hábiles: tope interno). La estimada no puede pasar de la máxima al crear la orden.
+- Se mide hasta "Lista en tienda" contra la estimada ORIGINAL: a tiempo (≤ estimada), tarde (≤ máxima), grave (> máxima, pide motivo al pasar a Lista). Reprogramar la fecha ya no cuenta en contra por sí solo; la medición no se mueve.
+- **Garantías:** plazo legal de 15 días hábiles desde el recibo para decidirse (Ley 1480 art. 58). Las fechas estimada y máxima se cuentan desde la decisión. Las no cubiertas sin arreglo no se miden.
+- Campana: graves, vencidas, vencen hoy/mañana y garantías por decidir (aviso a 3 días hábiles o menos; urgente si se vence).
+- Indicadores: meta **80 %** (antes 90 %; aplica también a Internas), con conteo de tarde y graves, y una tarjeta de garantías decididas en el plazo legal (meta 100 %).
+- Sin SQL: todo se calcula con columnas que ya existían (`fecha`, `fecha_estimada_entrega`, `fecha_entrega_original`, `lista_en`, `garantia_decidida_en`).
+- La orden para el cliente muestra "Fecha estimada de entrega" y "Fecha máxima de entrega" (o "Respuesta de la garantía" si está por decidir). La captura `a03_recibo` del video para las tiendas tiene el formato anterior.
+
 ### Operaciones · Producto (18 nov 2026) — en `staging`, sin probar por Santiago
 
 Reemplaza el Excel **"Modelo Pricing"** (generador de etiquetas). Pestaña **Producto** dentro de
