@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { supabase } from "./supabase";
 import { activarNotificacionesPush, notificacionesSoportadas, pushActivo, requiereInstalarEnIOS } from "./push";
 import { sonidoVenta, sonidoEntrada, sonidoSalida, sonidoCierreCaja, sonidoFlexipagoCompletado, sonidoTareaCumplida, sonidoError, sonidoBienvenida, sonidoNavidadVenta, sonidoNavidadEstrella, sonidoNavidadMeta, sonidoNavidadIngreso, sonidoNavidadEntrada, sonidoNavidadSalida } from "./sounds";
-import { NAVIDAD, sonidosNavidadActivos, guardarSonidosNavidad, EstilosNavidad, BrilloEstrellaLogo, DestellosQueCaen, GuirnaldaMeta, HiloIsla, EstrellaActiva, CoronaEnso, Adviento, HeroNavidad, BolaAdorno, LucesDock, HaloMas, EstrellaSvg, CelebracionVenta, CelebracionAsistencia, MagiaNavidad, avisarOlaNavidad, BarraFugaz } from "./navidad";
+import { NAVIDAD, sonidosNavidadActivos, guardarSonidosNavidad, EstilosNavidad, BrilloEstrellaLogo, DestellosQueCaen, GuirnaldaMeta, HiloIsla, EstrellaActiva, HeroNavidad, BolaAdorno, LucesDock, HaloMas, EstrellaSvg, CelebracionVenta, CelebracionAsistencia, MagiaNavidad, avisarOlaNavidad, BarraFugaz } from "./navidad";
 import { PDFDocument } from "pdf-lib";
 import * as pdfjsLib from "pdfjs-dist";
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).href;
@@ -6273,15 +6273,13 @@ function LoginScreen({ onLogin }) {
       <div style={{ position:"relative", flex:1, display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", animation:"ozenPopIn .6s cubic-bezier(.34,1.3,.64,1) both" }}>
         {NAVIDAD ? (
           <span style={{ position:"relative", display:"block", width:isMobile?210:340, maxWidth:"80%" }}>
-            <CoronaEnso size={isMobile?250:440} n={isMobile?76:120} max={isMobile?10:16} style={{ left:"50%", top:"50%", marginLeft:isMobile?-125:-220, marginTop:isMobile?-125:-220 }}/>
-            <img src="/logo-horizontal.png" alt="OZEN" style={{ position:"relative", width:"100%", height:"auto", display:"block" }}/>
+            <img src="/logo-horizontal.png" alt="OZEN" style={{ width:"100%", height:"auto", display:"block" }}/>
             <BrilloEstrellaLogo x="5.4%" y="14.2%" tam={isMobile?80:120} rayos color="rgba(255,244,230,.7)"/>
           </span>
         ) : <img src="/logo-horizontal.png" alt="OZEN" style={{ width:isMobile?210:340, maxWidth:"80%", height:"auto", display:"block" }}/>}
-        {NAVIDAD && <div style={{ marginTop:isMobile?96:172, textAlign:"center", fontFamily:font.body, color:C.tinta }}>
+        {NAVIDAD && <div style={{ marginTop:isMobile?14:28, textAlign:"center", fontFamily:font.body, color:C.tinta }}>
           <div style={{ fontSize:isMobile?16:20, fontWeight:600, letterSpacing:"0.04em", color:"#fff" }}>Regala un momento</div>
           <div style={{ fontSize:isMobile?12.5:14.5, marginTop:4, opacity:.78 }}>Esta Navidad, hazlo inolvidable</div>
-          <div style={{ display:"flex", justifyContent:"center", marginTop:isMobile?14:22 }}><Adviento fecha={toColombiaDate()} size={isMobile?7.5:9} gap={isMobile?4:6}/></div>
         </div>}
       </div>
       {!isMobile && <div style={{ position:"relative", fontFamily:font.body, fontSize:12, color:"rgba(229,213,204,0.55)" }}>Creado por Santiago Rodríguez</div>}
