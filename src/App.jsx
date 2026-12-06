@@ -15598,8 +15598,8 @@ const OperPasos = ({ op, conTexto, isMobile }) => {
         const mov = (op.historial||[]).filter(h=>h.etapa===e.id && (h.accion==="creada" || h.accion==="etapa")).slice(-1)[0];
         return (
           <div key={e.id} style={{ position:"relative", textAlign:"center", padding:"0 3px", opacity:saltada(i)?0.4:1 }}>
-            {i>0 && <span style={{ position:"absolute", top:10, left:"-50%", width:"100%", height:2, background:(hecho||actual)?C.green:C.border }}/>}
-            <span style={{ position:"relative", width:22, height:22, borderRadius:"50%", display:"inline-grid", placeItems:"center", boxSizing:"border-box", background:hecho?C.green:actual?C.goldDark:"#fff", color:(hecho||actual)?"#fff":C.textMuted, border:`2px solid ${hecho?C.green:actual?C.goldDark:"rgba(26,59,82,0.2)"}`, fontFamily:font.mono, fontSize:10.5, fontWeight:700 }}>{hecho ? <Icon n="check" s={12} sw={2.6}/> : i+1}</span>
+            {i>0 && <span style={{ position:"absolute", top:10, left:"calc(-50% + 11px)", width:"calc(100% - 22px)", height:2, borderRadius:1, background:(hecho||actual)?C.green:C.border }}/>}
+            <span style={{ position:"relative", zIndex:1, width:22, height:22, margin:"0 auto", borderRadius:"50%", display:"grid", placeItems:"center", boxSizing:"border-box", lineHeight:1, background:hecho?C.green:actual?C.goldDark:"#fff", color:(hecho||actual)?"#fff":C.textMuted, border:`2px solid ${hecho?C.green:actual?C.goldDark:"rgba(26,59,82,0.2)"}`, fontFamily:font.mono, fontSize:10.5, fontWeight:700 }}>{hecho ? <Icon n="check" s={12} sw={2.6}/> : i+1}</span>
             <div style={{ fontFamily:font.body, fontSize:isMobile?10:11, fontWeight:actual?700:500, color:actual?C.text:hecho?C.green:C.textMuted, marginTop:3, lineHeight:1.2 }}>{isMobile ? e.corto : e.label}</div>
             {mov && (hecho || actual) && <div style={{ fontFamily:font.body, fontSize:10, color:C.textMuted, marginTop:1 }}>{fmtFechaCorta(mov.en)}</div>}
           </div>
@@ -16171,7 +16171,7 @@ function OperacionesExternasScreen({ user, users, stores, ops, setOps, sols, ven
   const [tiposF, setTiposF] = useState([]);
   const [tiendasF, setTiendasF] = useState([]);
   const [q, setQ] = useState("");
-  const [vista, setVista] = useState("lista");
+  const [vista, setVista] = useState("tablero");
   const [limite, setLimite] = useState(40);
   const [quienId, setQuienId] = useState("");
   useOperFoco(foco, "ext", onFocoUsado, (id)=>{ setFase("abiertas"); setTiposF([]); setTiendasF([]); setQ(""); setVista("lista"); setAbiertoId(id); });
@@ -16500,7 +16500,7 @@ function OperacionesInternasScreen({ user, users, stores, ops, sols, setSols, on
   const [filtro, setFiltro] = useState("abiertas");
   const [tiposF, setTiposF] = useState([]);
   const [tiendasF, setTiendasF] = useState([]);
-  const [vista, setVista] = useState("lista");
+  const [vista, setVista] = useState("tablero");
   const [q, setQ] = useState("");
   const [limite, setLimite] = useState(40);
   const [quienId, setQuienId] = useState("");
