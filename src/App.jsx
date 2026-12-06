@@ -7356,7 +7356,7 @@ const construirFilasVentas = ({ ventasLista, abonosLista, notasLista, ventasItem
     const valorFlex = v.es_flexipago ? its.filter(i=>i.tipo==="flexipago").reduce((t,i)=>t+Number(i.valor||0)-Number(i.descuento||0),0) : 0;
     const flexCompletoDia = v.es_flexipago && valorFlex>0 && abonadoHastaDia>=flexiValorEnFecha(v, valorFlex, v.fecha);
     return { key:`v-${v.id}`, fecha:v.fecha, orden:`${v.fecha||""} ${v.created_at||""}`, hora:horaCol(v.created_at), tiendaId:v.tienda_id, asesor:v.vendedor_nombre||"—", cliente:v.cliente_nombre||"", documento:v.cliente_documento||"",
-      tipo: v.es_flexipago ? (flexCompletoDia ? "Flexipago · completado" : "Flexipago") : `${tipos.map(t=>VENTAS_TIPOS.find(x=>x.value===t)?.label||t).join(" + ") || "Venta"}${promoDe(v.promocion) ? ` · ${promoDe(v.promocion).icono} ${promoDe(v.promocion).label}` : ""}`, colorTipo: promoDe(v.promocion) ? promoDe(v.promocion).color : colorDeTipoVenta(tipoPrincipal),
+      tipo: v.es_flexipago ? (flexCompletoDia ? "Flexipago · completado" : "Flexipago") : `${tipos.map(t=>VENTAS_TIPOS.find(x=>x.value===t)?.label||t).join(" + ") || "Venta"}${promosDeVenta(v).length ? ` · ${textoPromos(promosDeVenta(v))}` : ""}`, colorTipo: promoDe(promosDeVenta(v)[0]) ? promoDe(promosDeVenta(v)[0]).color : colorDeTipoVenta(tipoPrincipal),
       medios: v.es_flexipago ? ([...new Set(abonosDia.flatMap(a=>mediosDeAbono(a).map(p=>p.medio_pago)))].map(medioCortoLabel).join(" + ") || "Sin abono") : (medios.join(" + ")||"—"), factura:[v.numero_factura||"—", ...numsNc].join(" · "),
       total: v.es_flexipago ? (flexCompletoDia ? (valorFlex||original) : abonadoDia) : original,
       detalle: ()=> <VentaCard sinEncabezado venta={v} {...props}/> };
@@ -8747,18 +8747,20 @@ function VentaCard({ inicialExpandido, sinEncabezado, venta, stores, user, esAdm
                 {v.es_flexipago && <Btn onClick={()=>setVerRecibo(true)} variant="ghost" sm><Icon n="receipt" s={14}/>Recibo para el cliente</Btn>}
                 {puedePasarProducto && !abiertoEdicion && <Btn onClick={()=>setPasarAbierto(true)} variant="ghost" sm>↪️ Pasar un producto a un Flexipago nuevo</Btn>}
                 {(flexipagoVencido || flexipagoUrgente || flexipagoAviso30) && <FlexiAvisarWhatsApp venta={v} stores={stores} user={user} saldo={saldoPendiente} fechaLimite={fechaLimite} soloVer={esDeOtraTienda}/>}
-                {!v.es_flexipago && !abiertoEdicion && (v.promocion || promosVigentes(v.fecha).length>0) && (puedeCorregirErrorAqui || puedeAqui("ventas.notacredito.hacer")) && (()=>{
-                  // Marcar / quitar la promoción después de registrada (26 nov 2026): con los mismos
-                  // permisos de Corregir factura (la tienda, el mismo día; master y finanzas, siempre).
-                  const actual = promoDe(v.promocion); const vigente = promosVigentes(v.fecha)[0];
-                  const marcar = async (nueva) => {
-                    const { data, error } = await supabase.from("ventas").update({ promocion:nueva }).eq("id", v.id).select().single();
+                {!v.es_flexipago && !abiertoEdicion && (promosDeVenta(v).length>0 || promosVigentes(v.fecha).length>0) && (puedeCorregirErrorAqui || puedeAqui("ventas.notacredito.hacer")) && (()=>{
+                  // Marcar / quitar promociones después de registrada (26 nov 2026; desde 6 dic una venta
+                  // puede llevar varias): con los mismos permisos de Corregir factura (la tienda, el mismo
+                  // día; master y finanzas, siempre). Solo se puede marcar si el total alcanza el mínimo.
+                  const actuales = promosDeVenta(v);
+                  const guardarPromos = async (ids) => {
+                    const { data, error } = await supabase.from("ventas").update({ promocion: ids.length ? ids.join(",") : null }).eq("id", v.id).select().single();
                     if(data) setVentas(prev=>prev.map(x=>x.id===v.id?data:x));
                     else if(error) alert(`No se pudo cambiar la promoción: ${error.message}`);
                   };
-                  return actual
-                    ? <Btn onClick={()=>marcar(null)} variant="ghost" sm title={`Quitar la marca de ${actual.label}`}>{actual.icono} Quitar {actual.label}</Btn>
-                    : vigente ? <Btn onClick={()=>marcar(vigente.id)} variant="ghost" sm title={`Marcar esta venta como ${vigente.label}`}>{vigente.icono} Marcar {vigente.label}</Btn> : null;
+                  const lista = [...new Set([...actuales, ...promosVigentes(v.fecha).map(p=>p.id)])].map(promoDe).filter(Boolean);
+                  return lista.map(p=>{ const on = actuales.includes(p.id);
+                    if(!on && !promoAlcanza(p, v.total)) return null;
+                    return <Btn key={p.id} onClick={()=>guardarPromos(on ? actuales.filter(x=>x!==p.id) : [...actuales, p.id])} variant="ghost" sm>{p.icono} {on?"Quitar":"Marcar"} {p.label}</Btn>; });
                 })()}
                 {puedeEditar && !abiertoEdicion && !flexipagoVencido && !flexipagoCompletado && <Btn onClick={()=>iniciarEdicion(v)} sm title="Ya te aprobaron el Notacrédito — usa este botón para aplicarlo.">📝 Aplicar Notacrédito</Btn>}
                 {puedeNotacredito && !abiertoEdicion && !flexipagoCompletado && <Btn onClick={()=>iniciarNotacredito(v)} variant="ghost" sm style={{ color:C.amber }} title="Usa esto cuando la corrección SÍ genera un número de factura nuevo en Siigo (incluye cambio de producto por el mismo valor). El valor no puede bajar del ya registrado, y necesitas el N.º de factura nuevo.">🧾 Notacrédito Siigo</Btn>}
@@ -8812,7 +8814,7 @@ function VentasRegistrarScreen({ enVentana, ordenACobrar, onOrdenCobrada, tienda
   const [itemDescuentoTipo, setItemDescuentoTipo] = useState("valor");
   const [itemPagos, setItemPagos] = useState([]); // [{medio_pago, valor, numero_autorizacion}] — permite repetir medio (ej. dos tarjetas)
   // Promoción de la venta (ej. Black Weekend), solo ventas normales y solo si está vigente en la fecha.
-  const [promocion, setPromocion] = useState("");
+  const [promosSel, setPromosSel] = useState([]);
   const [itemMedioNuevo, setItemMedioNuevo] = useState("");
   const [observacion, setObservacion] = useState("");
 
@@ -8945,7 +8947,7 @@ function VentasRegistrarScreen({ enVentana, ordenACobrar, onOrdenCobrada, tienda
   useEffect(() => { if(!itemTipoOptions.some(t=>t.value===itemTipo)) setItemTipo(itemTipoOptions[0]?.value||"producto"); }, [esFlexipago, items.length]);
 
   const limpiarTodo = () => {
-    setNumeroFactura(""); setVendedorId(""); setItems([]); setItemTipo("producto"); setItemValor(""); setItemDescuento(""); setItemDescuentoTipo("valor"); setItemPagos([]); setItemMedioNuevo(""); setObservacion(""); setItemCodigosFlexipago([{ codigo:"", valor:"" }]); setPromocion("");
+    setNumeroFactura(""); setVendedorId(""); setItems([]); setItemTipo("producto"); setItemValor(""); setItemDescuento(""); setItemDescuentoTipo("valor"); setItemPagos([]); setItemMedioNuevo(""); setObservacion(""); setItemCodigosFlexipago([{ codigo:"", valor:"" }]); setPromosSel([]);
     setAbonoInicialValor(""); setAbonoInicialMedio("efectivo"); setAbonoInicialAutorizacion("");
     setClienteTipoDoc("CC"); setClienteDocumento(""); setClienteNombre(""); setClienteTelefono(""); setClienteEncontrado(false);
   };
@@ -8963,7 +8965,9 @@ function VentasRegistrarScreen({ enVentana, ordenACobrar, onOrdenCobrada, tienda
       if(Number(abonoInicialValor||0)>0 && VENTAS_MEDIOS_TARJETA.includes(abonoInicialMedio) && !abonoInicialAutorizacion.trim()){ setMsg("Falta el número de autorización del abono inicial."); return; }
     }
     // Solo se guarda la promoción si sigue vigente en la fecha y la venta no es Flexipago.
-    const promoGuardar = (!esFlexipago && promocion && promosVigentes(fecha).some(p=>p.id===promocion)) ? promocion : null;
+    // Solo se guardan las promociones vigentes en la fecha, si la venta no es Flexipago y el total alcanza.
+    const promosOk = esFlexipago ? [] : promosVigentes(fecha).filter(p=>promosSel.includes(p.id) && promoAlcanza(p, total)).map(p=>p.id);
+    const promoGuardar = promosOk.length ? promosOk.join(",") : null;
     setGuardando(true);
     const vendedor = users.find(u=>u.id===vendedorId);
     const { data:venta, error } = await supabase.from("ventas").insert({
@@ -9315,10 +9319,10 @@ function VentasRegistrarScreen({ enVentana, ordenACobrar, onOrdenCobrada, tienda
                 <div style={{ ...lineaRecibo, color:C.amber, fontWeight:700 }}><span>Saldo pendiente</span><span style={{ fontFamily:font.mono }}>{fmtCOP(saldoPendiente)}</span></div>
               </>
             )}
-            {!esFlexipago && !ordenACobrar && promosVigentes(fecha).map(p=>{ const on = promocion===p.id; return (
-              <button key={p.id} type="button" onClick={()=>setPromocion(on?"":p.id)} style={{ marginTop:14, width:"100%", display:"flex", alignItems:"center", justifyContent:"space-between", gap:10, padding:"11px 14px", borderRadius:12, cursor:"pointer", fontFamily:font.body, fontSize:14, fontWeight:700, border:`1.5px solid ${on?p.color:C.border}`, background:on?p.color:"#fff", color:on?"#fff":C.text }}>
+            {!esFlexipago && !ordenACobrar && promosVigentes(fecha).map(p=>{ const alcanza = promoAlcanza(p, total); const on = alcanza && promosSel.includes(p.id); return (
+              <button key={p.id} type="button" disabled={!alcanza} onClick={()=>setPromosSel(prev=>on ? prev.filter(x=>x!==p.id) : [...prev, p.id])} style={{ opacity:alcanza?1:0.45, cursor:alcanza?"pointer":"not-allowed", marginTop:14, width:"100%", display:"flex", alignItems:"center", justifyContent:"space-between", gap:10, padding:"11px 14px", borderRadius:12, fontFamily:font.body, fontSize:14, fontWeight:700, border:`1.5px solid ${on?p.color:C.border}`, background:on?p.color:"#fff", color:on?"#fff":C.text }}>
                 <span style={{ display:"inline-flex", alignItems:"center", gap:8 }}><span>{p.icono}</span>{p.label}</span>
-                <span style={{ fontSize:12, fontWeight:600, opacity:.85 }}>{on ? "✓ Marcada" : "Tocar para marcar"}</span>
+                <span style={{ fontSize:12, fontWeight:600, opacity:.85 }}>{on ? "✓ Marcada" : !alcanza ? `Desde ${fmtCOP(p.minimo)}` : "Tocar para marcar"}</span>
               </button>
             ); })}
             <div style={{ marginTop:16 }}>
@@ -9468,7 +9472,7 @@ function VentasListaScreen({ user, stores, users, ventas, setVentas, ventasItems
   const ventasFiltradas = ventas.filter(v=>{
     if(!enRango(v.fecha) || !pasaTiendaAsesor(v)) return false;
     if(f.soloFlex && !v.es_flexipago) return false;
-    if(f.promo && v.promocion!==f.promo) return false;
+    if(f.promo && !promosDeVenta(v).includes(f.promo)) return false;
     return coincide(v);
   }).sort((a,b)=> (b.fecha||"").localeCompare(a.fecha||"") || (b.created_at||"").localeCompare(a.created_at||""));
 
@@ -9596,7 +9600,7 @@ function VentasListaScreen({ user, stores, users, ventas, setVentas, ventasItems
   );
   const botonFlex = <button onClick={()=>setFil("soloFlex", !f.soloFlex)} style={lvChipEstilo(f.soloFlex)}>{f.soloFlex && <Icon n="check" s={13} sw={2.6}/>}Flexipagos</button>;
   // Promociones: un botón por cada promoción que ya tenga ventas marcadas (ej. Black Weekend).
-  const promosConVentas = PROMOCIONES.filter(p=>ventas.some(v=>v.promocion===p.id));
+  const promosConVentas = PROMOCIONES.filter(p=>ventas.some(v=>promosDeVenta(v).includes(p.id)));
   const botonesPromo = promosConVentas.map(p=><button key={p.id} onClick={()=>setFil("promo", f.promo===p.id?"":p.id)} style={lvChipEstilo(f.promo===p.id)}>{f.promo===p.id ? <Icon n="check" s={13} sw={2.6}/> : <span>{p.icono}</span>}{p.label}</button>);
 
   const lineaActivos = activos.length>0 && (
@@ -9670,9 +9674,18 @@ const DIAS_META = 30;
 // nueva basta agregar una línea aquí.
 const PROMOCIONES = [
   { id:"black_weekend_2026", label:"Black Weekend", icono:"🖤", desde:"2026-11-27", hasta:"2026-11-30", color:"#1b2a33" },
+  // Campaña de Navidad (6 dic 2026 – 15 ene 2027, pedido de Santiago): se habilitan según el total a
+  // pagar de la venta (minimo) y una venta puede llevar las dos. El bono se le entrega al cliente
+  // para su siguiente compra (cuando lo use, se registra como descuento, como siempre).
+  { id:"dije_navidad_2026", label:"Dije de navidad", icono:"🎄", desde:"2026-12-06", hasta:"2027-01-15", color:"#1f7a4d", minimo:299000 },
+  { id:"bono_navidad_2026", label:"Bono navideño", icono:"🎁", desde:"2026-12-06", hasta:"2027-01-15", color:"#b3261e", minimo:349000 },
 ];
 const promoDe = (id) => PROMOCIONES.find(p=>p.id===id) || null;
 const promosVigentes = (fecha) => PROMOCIONES.filter(p=>fecha && fecha>=p.desde && fecha<=p.hasta);
+// Una venta puede llevar varias promociones: ventas.promocion guarda los id separados por coma.
+const promosDeVenta = (v) => String(v?.promocion||"").split(",").map(x=>x.trim()).filter(Boolean);
+const promoAlcanza = (p, total) => !p.minimo || Number(total||0) >= p.minimo;
+const textoPromos = (ids) => ids.map(promoDe).filter(Boolean).map(p=>`${p.icono} ${p.label}`).join(" + ");
 
 // A partir de la malla real de Turnos, calcula cuántos días trabajó un asesor en cada tienda ese
 // mes — para precargar (no reemplazar) el campo manual "días por tienda" de la meta personal.
@@ -10362,7 +10375,7 @@ const construirHechosVentas = (ventas, ventasItems, ventasAbonos, ventasAjustes)
     if(!ps.length || tot<=0) return [{ medio:medioDefecto||"efectivo", parte:1 }];
     return ps.map(p=>({ medio:p.medio_pago||medioDefecto||"efectivo", parte:Number(p.valor)/tot }));
   };
-  const base = (v, fecha, iso) => ({ fecha, hora:consHora(iso), tiendaId:v.tienda_id, vendedorId:v.vendedor_id, ventaId:v.id, promo:v.promocion||"ninguna" });
+  const base = (v, fecha, iso) => ({ fecha, hora:consHora(iso), tiendaId:v.tienda_id, vendedorId:v.vendedor_id, ventaId:v.id, promo:promosDeVenta(v).join(",")||"ninguna" });
   // Piezas (26 nov 2026): cuántos #producto lleva el renglón (venta normal o Flexipago).
   const piezasDe = (i) => (i?.codigos_producto||[]).filter(c=>c && (c.codigo || Number(c.valor||0)>0)).length;
 
@@ -10715,7 +10728,8 @@ function ConsultasVentas({ stores, users, ventas, ventasItems, ventasAbonos, ven
   const pasaFiltros = (h) => {
     for(const [campo, vals] of Object.entries(cfg.filtros)){
       if(!vals || !vals.length) continue;
-      const v = campo==="tienda" ? h.tiendaId : campo==="asesor" ? h.vendedorId : campo==="tipo" ? h.tipo : campo==="medio" ? h.medio : campo==="promo" ? h.promo : campo==="dow" ? String((consParse(h.fecha).getDay()+6)%7) : null;
+      const v = campo==="tienda" ? h.tiendaId : campo==="asesor" ? h.vendedorId : campo==="tipo" ? h.tipo : campo==="medio" ? h.medio : campo==="promo" ? "__promo__" : campo==="dow" ? String((consParse(h.fecha).getDay()+6)%7) : null;
+      if(v==="__promo__"){ const ps = String(h.promo||"ninguna").split(","); if(!ps.some(x=>vals.includes(x))) return false; continue; }
       if(!vals.includes(v)) return false;
     }
     return true;
@@ -10737,7 +10751,7 @@ function ConsultasVentas({ stores, users, ventas, ventasItems, ventasAbonos, ven
       case "hora": { if(h.hora===null || h.hora===undefined) return { k:"—", l:"Sin hora", o:"99" }; return { k:String(h.hora), l:`${h.hora}:00`, o:String(h.hora).padStart(2,"0") }; }
       case "tipo": { const t = CONS_TIPOS.find(x=>x.value===h.tipo); return { k:h.tipo, l:t?.label||h.tipo, o:String(CONS_TIPOS.indexOf(t)) }; }
       case "medio": { const m = CONS_MEDIOS.find(x=>x.value===h.medio); return { k:h.medio, l:m?.label||h.medio||"—", o:String(CONS_MEDIOS.indexOf(m)) }; }
-      case "promo": { const p = promoDe(h.promo); return { k:h.promo, l:p?`${p.icono} ${p.label}`:"Sin promoción", o:p?"0":"9" }; }
+      case "promo": { const ids = String(h.promo||"ninguna").split(",").filter(x=>promoDe(x)); return { k:ids.join(",")||"ninguna", l:ids.length?textoPromos(ids):"Sin promoción", o:ids.length?"0":"9" }; }
       default: return { k:"total", l:"Total" };
     }
   };
