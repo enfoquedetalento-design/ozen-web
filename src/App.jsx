@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { supabase } from "./supabase";
 import { activarNotificacionesPush, notificacionesSoportadas, pushActivo, requiereInstalarEnIOS } from "./push";
 import { sonidoVenta, sonidoEntrada, sonidoSalida, sonidoCierreCaja, sonidoFlexipagoCompletado, sonidoTareaCumplida, sonidoError, sonidoBienvenida, sonidoNavidadVenta, sonidoNavidadEstrella, sonidoNavidadMeta, sonidoNavidadIngreso, sonidoNavidadEntrada, sonidoNavidadSalida } from "./sounds";
-import { NAVIDAD, sonidosNavidadActivos, guardarSonidosNavidad, EstilosNavidad, BrilloEstrellaLogo, DestellosQueCaen, GuirnaldaBarra, ChipCuentaNavidad, GuirnaldaMeta, CelebracionVenta, CelebracionAsistencia, MagiaNavidad, avisarOlaNavidad, BarraFugaz } from "./navidad";
+import { NAVIDAD, sonidosNavidadActivos, guardarSonidosNavidad, EstilosNavidad, BrilloEstrellaLogo, DestellosQueCaen, GuirnaldaMeta, HiloIsla, EstrellaActiva, CoronaEnso, Adviento, HeroNavidad, BolaAdorno, LucesDock, HaloMas, EstrellaSvg, CelebracionVenta, CelebracionAsistencia, MagiaNavidad, avisarOlaNavidad, BarraFugaz } from "./navidad";
 import { PDFDocument } from "pdf-lib";
 import * as pdfjsLib from "pdfjs-dist";
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).href;
@@ -699,7 +699,7 @@ const Divider = () => <div style={{ height:1, background:C.border, margin:"12px 
 const PageHeader = ({ title, subtitle, action, middle }) => (
   <div style={{ display:"flex", flexWrap:"wrap", alignItems:"flex-start", justifyContent:"space-between", marginBottom:20, gap:10 }}>
     <div>
-      <h1 style={{ margin:0, fontFamily:font.body, fontSize:24, fontWeight:700, color:C.text }}>{title}</h1>
+      <h1 style={{ margin:0, fontFamily:font.body, fontSize:24, fontWeight:700, color:C.text }}>{title}{NAVIDAD && <EstrellaSvg size={11} color={C.gold} className="ozen-nav-anim" style={{ marginLeft:8, verticalAlign:"super", animation:"ozenNavLate 2.8s ease-in-out infinite" }}/>}</h1>
       {subtitle && <div style={{ fontFamily:font.body, fontSize:13, color:C.textMuted, marginTop:4 }}>{subtitle}</div>}
     </div>
     {middle}
@@ -1269,10 +1269,11 @@ function SelectorArea({ user, area, onChooseArea, compact, apretado, sinIconos }
   useAvisoDeslizar(fila, !!compact);
   useEffect(()=>{ if(!compact || !fila.current) return; const on = fila.current.querySelector("[data-activo='1']"); on && on.scrollIntoView({ inline:"nearest", block:"nearest" }); }, [area, compact]);
   return (
-    <div ref={fila} className={compact?"ozen-sin-barra":undefined} style={{ display:"flex", ...ISLA, padding:4, gap:2, ...(compact?{ width:areasPara(user).length>3?"100%":"fit-content", maxWidth:"100%", overflowX:"auto", scrollbarWidth:"none", WebkitOverflowScrolling:"touch", boxSizing:"border-box" }:{}) }}>
+    <div ref={fila} className={compact?"ozen-sin-barra":undefined} style={{ display:"flex", ...ISLA, padding:4, gap:2, ...(compact?{ width:areasPara(user).length>3?"100%":"fit-content", maxWidth:"100%", overflowX:"auto", scrollbarWidth:"none", WebkitOverflowScrolling:"touch", boxSizing:"border-box" }:{ position:"relative" }) }}>
+      {NAVIDAD && !compact && <><HiloIsla x="18%"/><HiloIsla x="82%"/></>}
       {areasPara(user).map(a=>{ const on=a.id===area; return (
-        <button key={a.id} data-activo={on?"1":"0"} onClick={()=>!on && onChooseArea(a.id)} className="ozen-area-btn" style={{ flex:compact?"0 0 auto":undefined, whiteSpace:"nowrap", display:"flex", alignItems:"center", justifyContent:"center", gap:7, padding:compact?"7px 14px":apretado?"8px 11px":"8px 16px", borderRadius:99, border:"none", cursor:on?"default":"pointer", background:on?C.goldDark:"transparent", color:on?"#fff":C.textSub, fontFamily:font.body, fontSize:compact?11.5:13, fontWeight:on?600:500, transition:"background .25s ease, color .25s ease", whiteSpace:"nowrap" }}>
-          {!compact && !sinIconos && <Icon n={a.ic} s={15}/>}{(compact||apretado) ? (a.corto||a.label) : a.label}
+        <button key={a.id} data-activo={on?"1":"0"} onClick={()=>!on && onChooseArea(a.id)} className="ozen-area-btn" style={{ flex:compact?"0 0 auto":undefined, whiteSpace:"nowrap", display:"flex", alignItems:"center", justifyContent:"center", gap:7, padding:compact?"7px 14px":apretado?"8px 11px":"8px 16px", borderRadius:99, border:"none", cursor:on?"default":"pointer", background:on?C.goldDark:"transparent", color:on?"#fff":C.textSub, fontFamily:font.body, fontSize:compact?11.5:13, fontWeight:on?600:500, transition:"background .25s ease, color .25s ease", whiteSpace:"nowrap", position:"relative" }}>
+          {!compact && !sinIconos && <Icon n={a.ic} s={15}/>}{(compact||apretado) ? (a.corto||a.label) : a.label}{NAVIDAD && on && <EstrellaActiva dentro={compact}/>}
         </button>
       ); })}
     </div>
@@ -1460,17 +1461,17 @@ function BarraSuperior({ franja, extraDerecha, campana, user, area, onChooseArea
     // va como rayita bajo la píldora de los módulos.
     <div style={{ height:60, margin:"12px 20px 0", display:"grid", gridTemplateColumns:"minmax(max-content, 1fr) auto minmax(max-content, 1fr)", alignItems:"center", padding:"0", pointerEvents:"none", gap:apretado?12:20, flexShrink:0, position:"relative", zIndex:20 }}>
       {/* 22 nov 2026: los módulos van centrados (marca a la izquierda, cuenta a la derecha). */}
-      <div style={{ display:"flex", alignItems:"center" }}><span style={{ ...ISLA, display:"inline-flex", alignItems:"center", padding:"10px 18px" }}><MarcaOzen user={user} onAbrirUsuarios={onAbrirUsuarios}/></span></div>
+      <div style={{ display:"flex", alignItems:"center" }}><span style={{ ...ISLA, display:"inline-flex", alignItems:"center", padding:"10px 18px", position:"relative" }}>{NAVIDAD && <HiloIsla/>}<MarcaOzen user={user} onAbrirUsuarios={onAbrirUsuarios}/></span></div>
       <div style={{ display:"flex", justifyContent:"center", position:"relative" }}>{(eligeModulo(user) || (esCuentaTienda(user) && areasPara(user).length>1)) ? <SelectorArea user={user} area={area} onChooseArea={onChooseArea} apretado={apretado} sinIconos={sinIconos}/> : esCuentaTienda(user) && <IslaTienda user={user} stores={stores}/>}
         {franja && <span aria-hidden="true" style={{ position:"absolute", left:"18%", right:"18%", bottom:-7, height:3, borderRadius:3, background:franja, transition:"background-color .35s ease" }}/>}</div>
-      <div style={{ display:"flex", alignItems:"center", justifyContent:"flex-end" }}><div style={{ display:"flex", alignItems:"center", gap:apretado?8:12, ...ISLA, padding:"5px 5px 5px 8px" }}>
+      <div style={{ display:"flex", alignItems:"center", justifyContent:"flex-end" }}><div style={{ display:"flex", alignItems:"center", gap:apretado?8:12, ...ISLA, padding:"5px 5px 5px 8px", position:"relative" }}>
+        {NAVIDAD && <HiloIsla x="70%"/>}
         {extra}
         {mostrarTienda && <SelectorTienda stores={stores} tiendaId={tiendaId} setTiendaId={setTiendaId} fija={!!tiendaFija}/>}
         <BotonRefrescar onRefresh={onRefresh} refreshing={refreshing}/>
         {campana}
         <MenuCuenta user={user} onLogout={onLogout} onCambiarPassword={onCambiarPassword} onAbrirAccesoTiendas={onAbrirAccesoTiendas} onActivarNotificaciones={onActivarNotificaciones} onAbrirFirmas={onAbrirFirmas}/>
       </div></div>
-      {NAVIDAD && <GuirnaldaBarra/>}
     </div>
   );
 }
@@ -1481,9 +1482,10 @@ function BarraSuperiorMovil({ franja, extra, campana, user, area, onChooseArea, 
     // Islas también en el celular (ver ISLA): logo suelto y la cuenta en su píldora; abajo los módulos.
     <div style={{ margin:"calc(env(safe-area-inset-top, 0px) * 1.55 + 4px) 10px 0", padding:"2px 2px 4px", flexShrink:0, position:"relative", zIndex:20, pointerEvents:"none" }}>
       <div style={{ display:"flex", alignItems:"center", gap:8 }}>
-        <span style={{ ...ISLA, display:"inline-flex", alignItems:"center", padding:"9px 14px" }}><MarcaOzen user={user} onAbrirUsuarios={onAbrirUsuarios} compact/></span>
+        <span style={{ ...ISLA, display:"inline-flex", alignItems:"center", padding:"9px 14px", position:"relative" }}>{NAVIDAD && <HiloIsla/>}<MarcaOzen user={user} onAbrirUsuarios={onAbrirUsuarios} compact/></span>
         <div style={{ flex:1 }}/>
-        <div style={{ display:"flex", alignItems:"center", gap:6, ...ISLA, padding:"4px 4px 4px 6px" }}>
+        <div style={{ display:"flex", alignItems:"center", gap:6, ...ISLA, padding:"4px 4px 4px 6px", position:"relative" }}>
+          {NAVIDAD && <HiloIsla x="70%"/>}
           {/* Quién está en turno, arriba como en el computador (en su versión corta: solo números; al tocarlo sale el detalle). */}
           {isValidElement(extra) ? cloneElement(extra, { compacto:true }) : extra}
           {mostrarTienda && <SelectorTienda stores={stores} tiendaId={tiendaId} setTiendaId={setTiendaId} fija={!!tiendaFija} compact/>}
@@ -1494,7 +1496,6 @@ function BarraSuperiorMovil({ franja, extra, campana, user, area, onChooseArea, 
       </div>
       {!eligeModulo(user) && esCuentaTienda(user) && areasPara(user).length<2 && stores?.[user.tienda_id] && <div style={{ marginTop:10, display:"flex", justifyContent:"center" }}><IslaTienda user={user} stores={stores} compact/></div>}
       {(eligeModulo(user) || (esCuentaTienda(user) && areasPara(user).length>1)) && <div style={{ marginTop:10, position:"relative", display:"flex", justifyContent:"center" }}><SelectorArea user={user} area={area} onChooseArea={onChooseArea} compact/>{franja && <span aria-hidden="true" style={{ position:"absolute", left:"15%", right:"15%", bottom:-6, height:3, borderRadius:3, background:franja }}/>}</div>}
-      {NAVIDAD && <GuirnaldaBarra isMobile/>}
     </div>
   );
 }
@@ -1553,8 +1554,9 @@ function VentanaNube({ abierta, origen, isMobile, onCerrar, icono="plus", titulo
 function DockPestanas({ tabs, tab, setTab }) {
   return (
     <div style={{ position:"fixed", left:"50%", bottom:16, transform:"translateX(-50%)", zIndex:60, display:"flex", alignItems:"center", gap:4, padding:"6px 10px", background:"#fff", border:`1px solid ${C.border}`, borderRadius:22, boxShadow:"0 14px 40px -14px rgba(26,59,82,0.35)" }}>
+      {NAVIDAD && <LucesDock/>}
       {tabs.map(t=>{ const on = t.id===tab; if(esBotonMas(t.id)) return (
-        <button key={t.id} onClick={(e)=>setTab(t.id, e.currentTarget.getBoundingClientRect())} aria-label={t.label} title={t.label} style={{ margin:"-22px 8px 0", width:58, height:58, borderRadius:"50%", border:"4px solid #fff", background:C.gold, color:"#fff", display:"grid", placeItems:"center", cursor:"pointer", boxShadow:"0 8px 20px -6px rgba(26,59,82,0.6)" }}><Icon n="plus" s={26} sw={2.6}/></button>
+        <button key={t.id} onClick={(e)=>setTab(t.id, e.currentTarget.getBoundingClientRect())} aria-label={t.label} title={t.label} style={{ margin:"-22px 8px 0", width:58, height:58, borderRadius:"50%", border:"4px solid #fff", background:C.gold, color:"#fff", display:"grid", placeItems:"center", cursor:"pointer", boxShadow:"0 8px 20px -6px rgba(26,59,82,0.6)", position:"relative" }}>{NAVIDAD && <HaloMas/>}<Icon n="plus" s={26} sw={2.6}/></button>
       ); return (
         <button key={t.id} onClick={()=>setTab(t.id)} style={{ display:"flex", flexDirection:"column", alignItems:"center", gap:3, minWidth:84, padding:"6px 10px", border:"none", borderRadius:14, background:on?C.surfaceHover:"transparent", color:on?C.goldDark:C.textMuted, cursor:"pointer", fontFamily:font.body }}>
           <Icon n={TAB_ICON[t.id]||"right"} s={20} sw={on?2:1.7}/>
@@ -1596,8 +1598,9 @@ function BottomNav({ tab, setTab, user, area, liderOper, juntaLideres }) {
   return (
     // Flotante y del tamaño de lo que contiene (no de borde a borde), igual al dock del computador.
     <div style={{ display:"flex", alignItems:"center", gap:2, width:"fit-content", maxWidth:"calc(100% - 20px)", boxSizing:"border-box", border:`1px solid ${C.border}`, borderRadius:24, background:"rgba(255,255,255,0.97)", pointerEvents:"auto", boxShadow:"0 14px 40px -18px rgba(26,59,82,0.35)", margin:"6px auto", marginBottom:"max(10px, calc(env(safe-area-inset-bottom, 0px) + 2px))", padding:"5px 6px", flexShrink:0, position:"relative", zIndex:30 }}>
+      {NAVIDAD && <LucesDock n={8}/>}
       {tabs.map(t => { const active=tab===t.id; if(esBotonMas(t.id)) return (
-        <button key={t.id} onClick={(e)=>setTab(t.id, e.currentTarget.getBoundingClientRect())} aria-label={t.label} style={{ margin:"-24px 6px 0", width:58, height:58, flexShrink:0, borderRadius:"50%", border:"4px solid #fff", background:C.gold, color:"#fff", display:"grid", placeItems:"center", cursor:"pointer", boxShadow:"0 8px 20px -6px rgba(26,59,82,0.6)" }}><Icon n="plus" s={26} sw={2.6}/></button>
+        <button key={t.id} onClick={(e)=>setTab(t.id, e.currentTarget.getBoundingClientRect())} aria-label={t.label} style={{ margin:"-24px 6px 0", width:58, height:58, flexShrink:0, borderRadius:"50%", border:"4px solid #fff", background:C.gold, color:"#fff", display:"grid", placeItems:"center", cursor:"pointer", boxShadow:"0 8px 20px -6px rgba(26,59,82,0.6)", position:"relative" }}>{NAVIDAD && <HaloMas/>}<Icon n="plus" s={26} sw={2.6}/></button>
       ); return (
         <button key={t.id} onClick={()=>setTab(t.id)} style={{ minWidth:70, padding:"7px 8px 6px", borderRadius:16, border:"none", background:active?C.surfaceHover:"transparent", display:"flex", flexDirection:"column", alignItems:"center", gap:3, cursor:"pointer", color:active?C.goldDark:C.textMuted, fontFamily:font.body }}>
           <Icon n={TAB_ICON[t.id]||"right"} s={21} sw={active?2:1.7}/>
@@ -6270,11 +6273,16 @@ function LoginScreen({ onLogin }) {
       <div style={{ position:"relative", flex:1, display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", animation:"ozenPopIn .6s cubic-bezier(.34,1.3,.64,1) both" }}>
         {NAVIDAD ? (
           <span style={{ position:"relative", display:"block", width:isMobile?210:340, maxWidth:"80%" }}>
-            <img src="/logo-horizontal.png" alt="OZEN" style={{ width:"100%", height:"auto", display:"block" }}/>
+            <CoronaEnso size={isMobile?250:440} n={isMobile?76:120} max={isMobile?10:16} style={{ left:"50%", top:"50%", marginLeft:isMobile?-125:-220, marginTop:isMobile?-125:-220 }}/>
+            <img src="/logo-horizontal.png" alt="OZEN" style={{ position:"relative", width:"100%", height:"auto", display:"block" }}/>
             <BrilloEstrellaLogo x="5.4%" y="14.2%" tam={isMobile?80:120} rayos color="rgba(255,244,230,.7)"/>
           </span>
         ) : <img src="/logo-horizontal.png" alt="OZEN" style={{ width:isMobile?210:340, maxWidth:"80%", height:"auto", display:"block" }}/>}
-        {NAVIDAD && <div style={{ marginTop:isMobile?10:22, fontFamily:font.body, fontSize:isMobile?11:13, letterSpacing:"0.32em", textTransform:"uppercase", color:"rgba(229,213,204,0.7)" }}>Temporada de regalos</div>}
+        {NAVIDAD && <div style={{ marginTop:isMobile?96:172, textAlign:"center", fontFamily:font.body, color:C.tinta }}>
+          <div style={{ fontSize:isMobile?16:20, fontWeight:600, letterSpacing:"0.04em", color:"#fff" }}>Regala un momento</div>
+          <div style={{ fontSize:isMobile?12.5:14.5, marginTop:4, opacity:.78 }}>Esta Navidad, hazlo inolvidable</div>
+          <div style={{ display:"flex", justifyContent:"center", marginTop:isMobile?14:22 }}><Adviento fecha={toColombiaDate()} size={isMobile?7.5:9} gap={isMobile?4:6}/></div>
+        </div>}
       </div>
       {!isMobile && <div style={{ position:"relative", fontFamily:font.body, fontSize:12, color:"rgba(229,213,204,0.55)" }}>Creado por Santiago Rodríguez</div>}
     </div>
@@ -6380,12 +6388,13 @@ function AreaSelector({ user, onChoose, onLogout }) {
         .ozen-modulo-card:hover .ozen-modulo-arrow { transform:translateX(5px); }
         .ozen-modulo-icon { transition:transform .2s ease, background .2s ease, color .2s ease; }
         .ozen-modulo-card:hover .ozen-modulo-icon { transform:scale(1.06) rotate(-3deg); background:${C.goldDark} !important; color:${C.tinta} !important; }
+        .ozen-modulo-card:hover .ozen-nav-bola { animation:ozenNavBalanceo 1.1s ease-in-out; }
       `}</style>
       <div style={{ height:isMobile?56:60, margin:isMobile?"calc(env(safe-area-inset-top, 0px) * 1.55 + 4px) 10px 0":"12px 20px 0", display:"flex", alignItems:"center", padding:0, boxSizing:"border-box", gap:12, flexShrink:0, position:"sticky", top:isMobile?"calc(env(safe-area-inset-top, 0px) * 1.55 + 4px)":12, zIndex:30, pointerEvents:"none" }}>
-        {NAVIDAD && <GuirnaldaBarra isMobile={isMobile}/>}
-        <span style={{ ...ISLA, display:"inline-flex", alignItems:"center", padding:isMobile?"9px 14px":"10px 18px" }}><MarcaOzen user={{ role:"" }} onAbrirUsuarios={()=>{}} compact={isMobile}/></span>
+        <span style={{ ...ISLA, display:"inline-flex", alignItems:"center", padding:isMobile?"9px 14px":"10px 18px", position:"relative" }}>{NAVIDAD && <HiloIsla/>}<MarcaOzen user={{ role:"" }} onAbrirUsuarios={()=>{}} compact={isMobile}/></span>
         <div style={{ flex:1 }}/>
-        <div style={{ display:"flex", alignItems:"center", gap:10, ...ISLA, padding:isMobile?"4px 4px 4px 4px":"4px 4px 4px 14px" }}>
+        <div style={{ display:"flex", alignItems:"center", gap:10, ...ISLA, padding:isMobile?"4px 4px 4px 4px":"4px 4px 4px 14px", position:"relative" }}>
+          {NAVIDAD && <HiloIsla x="70%"/>}
           <span style={{ fontSize:13, color:C.textSub, display:isMobile?"none":"inline" }}>{user.name}</span>
           <FotoPersona persona={user} size={34}/>
           <Btn onClick={onLogout} variant="ghost" sm style={{ borderRadius:99 }}><Icon n="logout" s={14}/>Salir</Btn>
@@ -6393,12 +6402,13 @@ function AreaSelector({ user, onChoose, onLogout }) {
       </div>
       <div style={{ flex:1, display:"flex", alignItems:isMobile?"flex-start":"center", justifyContent:"center", padding:isMobile?"26px 16px 40px":"40px 24px 60px" }}>
         <div style={{ width:"100%", maxWidth:920 }}>
-          <div style={{ marginBottom:isMobile?20:30, animation:"ozenPopIn .5s cubic-bezier(.34,1.3,.64,1) both" }}>
+          {NAVIDAD ? (
+            <div style={{ marginBottom:isMobile?22:34, animation:"ozenPopIn .5s cubic-bezier(.34,1.3,.64,1) both" }}><HeroNavidad fecha={toColombiaDate()} fechaLarga={fechaLarga} saludo={saludo} nombre={user.name.split(" ")[0]} isMobile={isMobile}/></div>
+          ) : <div style={{ marginBottom:isMobile?20:30, animation:"ozenPopIn .5s cubic-bezier(.34,1.3,.64,1) both" }}>
             <div style={{ fontSize:12, letterSpacing:"0.18em", textTransform:"uppercase", color:C.gold, fontWeight:700 }}>{fechaLarga}</div>
             <h1 style={{ margin:"8px 0 6px", fontFamily:font.body, fontSize:isMobile?26:34, fontWeight:700, color:C.text, letterSpacing:"-0.01em" }}>{saludo}, {user.name.split(" ")[0]}</h1>
-            {NAVIDAD && <div><ChipCuentaNavidad fecha={toColombiaDate()}/></div>}
             <div style={{ fontSize:15, color:C.textMuted }}>¿Qué quieres abrir hoy?</div>
-          </div>
+          </div>}
           <div style={{ display:"grid", gridTemplateColumns:isMobile?"1fr":"1fr 1fr", gap:isMobile?12:18 }}>
             {modulos.map((m,i)=>(
               <button key={m.id} onClick={()=>onChoose(m.id)} className="ozen-modulo-card" style={{
@@ -6407,7 +6417,9 @@ function AreaSelector({ user, onChoose, onLogout }) {
                 display:"flex", flexDirection:isMobile?"row":"column", alignItems:isMobile?"center":"flex-start", gap:isMobile?14:16,
                 boxShadow:"0 1px 0 rgba(26,59,82,0.04)", fontFamily:font.body, minHeight:isMobile?0:196,
               }}>
-                <div className="ozen-modulo-icon" style={{ width:isMobile?48:56, height:isMobile?48:56, borderRadius:16, background:C.surfaceHover, color:C.goldDark, display:"grid", placeItems:"center", flexShrink:0 }}>{m.icon}</div>
+                {NAVIDAD
+                  ? <span style={{ marginTop:isMobile?-18:-26, alignSelf:"flex-start" }}><BolaAdorno size={isMobile?46:54} hilo={isMobile?14:22}>{m.icon}</BolaAdorno></span>
+                  : <div className="ozen-modulo-icon" style={{ width:isMobile?48:56, height:isMobile?48:56, borderRadius:16, background:C.surfaceHover, color:C.goldDark, display:"grid", placeItems:"center", flexShrink:0 }}>{m.icon}</div>}
                 <div style={{ flex:isMobile?1:"0 0 auto", minWidth:0 }}>
                   <div style={{ fontSize:isMobile?16:19, fontWeight:700, color:C.goldDark }}>{m.titulo}</div>
                   <div style={{ fontSize:13, color:C.textMuted, marginTop:5, lineHeight:1.45 }}>{m.desc}</div>
