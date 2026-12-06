@@ -14593,7 +14593,7 @@ function PuntosAvance({ est }) {
 }
 
 // ── SCREEN: Progreso de todos (admins y visualizador) ──
-// Progreso de la Escuela OZEN (25 nov 2026): cuatro vistas para hacer seguimiento —
+// Progreso de la Escuela OZEN (25 nov 2026; sin tienda por persona desde el 6 dic): cuatro vistas para hacer seguimiento —
 // Resumen (cursos, quién necesita atención y actividad reciente), Por curso (persona × lección con
 // mejor puntaje e intentos, y descarga a Excel), Por persona (avance e historial de quizzes con lo
 // que respondió en cada pregunta) y Preguntas (las más falladas y la respuesta equivocada más común).
@@ -14610,7 +14610,7 @@ const fmtCuando = (iso) => {
   if(dias<7) return `hace ${dias} días`;
   return fmtFechaCorta(iso);
 };
-function CapacitacionProgresoScreen({ users, cursos, lecciones, preguntas, vistas, intentos, stores={}, asignaciones=[], isMobile }) {
+function CapacitacionProgresoScreen({ users, cursos, lecciones, preguntas, vistas, intentos, isMobile }) {
   const [vista, setVista] = useState("resumen");
   const lista = cursosVisibles(cursos, lecciones, preguntas);
   const [cursoSel, setCursoSel] = useState("");
@@ -14618,24 +14618,13 @@ function CapacitacionProgresoScreen({ users, cursos, lecciones, preguntas, vista
   const [personaSel, setPersonaSel] = useState("");
   const [busqueda, setBusqueda] = useState("");
   const [soloActivos, setSoloActivos] = useState(true);
-  const [tiendaSel, setTiendaSel] = useState("");
   const [estadoSel, setEstadoSel] = useState("");
   const [pregCurso, setPregCurso] = useState("");
   const [pregModo, setPregModo] = useState("ultimo");
   const [intentoAbierto, setIntentoAbierto] = useState(null);
 
-  // Tienda de cada persona: donde más turnos tuvo en los últimos 60 días (el usuario no tiene una tienda fija).
-  const tiendaDe = useMemo(()=>{
-    const h = new Date(todayStr+"T12:00:00"); h.setDate(h.getDate()-60); const desde = fmt(h), cuenta = {};
-    asignaciones.forEach(a=>{ if(!a.tienda_id || !a.fecha || a.fecha<desde || a.fecha>todayStr) return; const k=String(a.asesor_id); (cuenta[k]=cuenta[k]||{})[a.tienda_id]=(cuenta[k][a.tienda_id]||0)+1; });
-    const r = {}; Object.entries(cuenta).forEach(([uid,m])=>{ r[uid]=Object.entries(m).sort((a,b)=>b[1]-a[1])[0][0]; });
-    return r;
-  }, [asignaciones]);
-  const nombreTienda = (uid) => { const t = tiendaDe[String(uid)]; return t && stores[t] ? nombreTiendaCorto(stores[t]) : "—"; };
-  const tiendasConPersonas = [...new Set(Object.values(tiendaDe))].filter(t=>stores[t]).map(t=>({ value:t, label:nombreTiendaCorto(stores[t]) })).sort((a,b)=>a.label.localeCompare(b.label));
-
   const base = users.filter(u=>tomaCapacitaciones(u) && (!soloActivos || u.active!==false)).sort((a,b)=>(a.name||"").localeCompare(b.name||""));
-  const personas = base.filter(u=>(!busqueda.trim() || normalizarNombre(u.name).includes(normalizarNombre(busqueda))) && (!tiendaSel || tiendaDe[String(u.id)]===tiendaSel));
+  const personas = base.filter(u=>(!busqueda.trim() || normalizarNombre(u.name).includes(normalizarNombre(busqueda))));
   const estados = useMemo(()=>{
     const m = {}; base.forEach(u=>lista.forEach(c=>{ m[`${c.id}|${u.id}`]=estadoCursoUsuario(c, lecciones, preguntas, vistas, intentos, u.id); })); return m;
   }, [base.length, lista.length, lecciones, preguntas, vistas, intentos]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -14676,9 +14665,8 @@ function CapacitacionProgresoScreen({ users, cursos, lecciones, preguntas, vista
   const tituloSeccion = (t) => <div style={{ fontFamily:font.body, fontSize:15, fontWeight:700, color:C.text, marginBottom:10 }}>{t}</div>;
   const pestanas = [["resumen","Resumen"],["curso","Por curso"],["persona","Por persona"],["preguntas","Preguntas"]];
   const filtrosPersonas = (conEstado) => (
-    <div style={{ display:"grid", gridTemplateColumns:isMobile?"1fr":`repeat(${conEstado?4:3}, minmax(160px, 240px)) auto`, gap:10, alignItems:"end", marginBottom:4 }}>
+    <div style={{ display:"grid", gridTemplateColumns:isMobile?"1fr":`repeat(${conEstado?3:1}, minmax(160px, 240px)) auto`, gap:10, alignItems:"end", marginBottom:4 }}>
       {conEstado && <Field label="Curso" value={curso?.id||""} onChange={setCursoSel} options={lista.map(c=>({ value:c.id, label:c.titulo }))}/>}
-      <Field label="Tienda" value={tiendaSel} onChange={setTiendaSel} options={[{ value:"", label:"Todas las tiendas" }, ...tiendasConPersonas]}/>
       {conEstado ? <Field label="Estado" value={estadoSel} onChange={setEstadoSel} options={[{ value:"", label:"Todos los estados" },{ value:"completado", label:"Completado" },{ value:"en_curso", label:"En curso" },{ value:"sin_empezar", label:"Sin empezar" },{ value:"atascado", label:"Atascados" }]}/> : null}
       <Field label="Buscar persona" value={busqueda} onChange={setBusqueda} placeholder="Nombre"/>
       <label style={{ display:"flex", alignItems:"center", gap:8, fontFamily:font.body, fontSize:13, color:C.textSub, marginBottom:22, cursor:"pointer" }}><input type="checkbox" checked={soloActivos} onChange={e=>setSoloActivos(e.target.checked)}/>Solo activos</label>
@@ -14775,8 +14763,8 @@ function CapacitacionProgresoScreen({ users, cursos, lecciones, preguntas, vista
   };
   const descargarCurso = () => {
     const filas = filasCurso(), sep = ";";
-    const cab = ["Persona","Tienda","Estado","Lecciones completas", ...lecciones.filter(l=>l.curso_id===curso.id).sort(porOrden).map((l,i)=>`${i+1}. ${l.titulo}`), "Completado el","Última actividad"];
-    const datos = filas.map(({ u, e })=>[u.name, nombreTienda(u.id), ESTADO_CURSO[e.estado].label, `${e.lecsCompletas}/${e.lecs.length}`,
+    const cab = ["Persona","Rol","Estado","Lecciones completas", ...lecciones.filter(l=>l.curso_id===curso.id).sort(porOrden).map((l,i)=>`${i+1}. ${l.titulo}`), "Completado el","Última actividad"];
+    const datos = filas.map(({ u, e })=>[u.name, ROLE_LABEL[u.role]||"Asesor", ESTADO_CURSO[e.estado].label, `${e.lecsCompletas}/${e.lecs.length}`,
       ...e.infoLecs.map(x=>x.pregs.length ? (x.completadaEn ? `Aprobada ${x.mejor}% (${x.intentos.length} int.)` : x.intentos.length ? `Sin aprobar, mejor ${x.mejor}% (${x.intentos.length} int.)` : x.vista ? "Vista, sin quiz" : "") : (x.vista ? "Vista" : "")),
       e.completadoEn ? fmtFechaHora(e.completadoEn) : "", fmtFechaHora(ultimaActividad(u.id, curso.id))]);
     const csv = "﻿" + [cab, ...datos].map(r=>r.map(c=>`"${String(c??"").replace(/"/g,'""')}"`).join(sep)).join("\n");
@@ -14818,7 +14806,7 @@ function CapacitacionProgresoScreen({ users, cursos, lecciones, preguntas, vista
               <tbody>
                 {filas.map(({ u, e })=>(
                   <tr key={u.id} onClick={()=>abrirPersona(u)} style={{ cursor:"pointer" }}>
-                    <td style={{ ...td, position:"sticky", left:0, background:C.surface, fontWeight:600, whiteSpace:"nowrap", zIndex:1 }}>{u.name}<div style={{ fontSize:11, color:C.textMuted, fontWeight:400 }}>{nombreTienda(u.id)} · {ROLE_LABEL[u.role]||"Asesor"}</div></td>
+                    <td style={{ ...td, position:"sticky", left:0, background:C.surface, fontWeight:600, whiteSpace:"nowrap", zIndex:1 }}>{u.name}<div style={{ fontSize:11, color:C.textMuted, fontWeight:400 }}>{ROLE_LABEL[u.role]||"Asesor"}</div></td>
                     <td style={{ ...td, minWidth:110 }}><div style={{ fontFamily:font.body, fontSize:12, marginBottom:4 }}>{e.lecsCompletas}/{e.lecs.length}{e.completadoEn?" ✓":""}</div><BarraProgreso pct={e.pct} color={e.completadoEn?C.green:C.gold} height={5}/></td>
                     {e.infoLecs.map(x=><td key={x.l.id} style={{ ...td, textAlign:"center" }}>{celdaLeccion(x)}</td>)}
                     {tieneFinal && <td style={{ ...td, textAlign:"center" }}>{e.intentos.some(i=>i.aprobado) ? <Badge sm color={C.green}>✓ {e.mejorPuntaje}%</Badge> : e.intentos.length ? <Badge sm color={C.red}>{e.mejorPuntaje}% · {e.intentos.length}</Badge> : <span style={{ color:C.textMuted }}>—</span>}</td>}
@@ -14854,7 +14842,7 @@ function CapacitacionProgresoScreen({ users, cursos, lecciones, preguntas, vista
           {!u ? <VacioCapacitacion>Elige una persona.</VacioCapacitacion> : (
             <div>
               <div style={{ fontFamily:font.body, fontSize:20, fontWeight:700, color:C.text }}>{u.name}</div>
-              <div style={{ fontFamily:font.body, fontSize:13, color:C.textMuted, margin:"3px 0 12px" }}>{ROLE_LABEL[u.role]||"Asesor"} · {nombreTienda(u.id)} · última actividad: {fmtCuando(ultimaActividad(u.id))}</div>
+              <div style={{ fontFamily:font.body, fontSize:13, color:C.textMuted, margin:"3px 0 12px" }}>{ROLE_LABEL[u.role]||"Asesor"} · última actividad: {fmtCuando(ultimaActividad(u.id))}</div>
               <div style={{ display:"grid", gridTemplateColumns:isMobile?"1fr":"repeat(auto-fill, minmax(240px, 1fr))", gap:10, marginBottom:14 }}>
                 {lista.map(c=>{ const e=est(c,u); return (
                   <Card key={c.id} p="12px 14px">
@@ -18413,7 +18401,7 @@ export default function App() {
         if(tab==="op_producto" && puedeOper(user, "operaciones.producto.ver", liderOper)) return <OperacionesProductoScreen {...propsOperaciones}/>;
       } else if(area==="capacitacion"){
         if(tab==="mis_cursos" && tomaCapacitaciones(user)) return <CapacitacionMisCursosScreen {...propsCapacitacion}/>;
-        if(tab==="progreso")     return <CapacitacionProgresoScreen users={users} stores={stores} asignaciones={turnosAsignaciones} {...propsCapacitacion}/>;
+        if(tab==="progreso")     return <CapacitacionProgresoScreen users={users} {...propsCapacitacion}/>;
         if(tab==="cursos_admin" && puedeEditarCapacitacion(user)) return <CapacitacionAdminScreen {...propsCapacitacion}/>;
       } else {
         // Asistencia (22 nov 2026): Turnos lleva arriba el selector Malla · Informes · Mi Historial
