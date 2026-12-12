@@ -1068,6 +1068,13 @@ const esMesPasadoTurnos = (anio, mes) => { const h = toColombiaDate(); return an
 // normal, que ahí solo puede ver) — por eso también aparecen como opción de "quién hizo la venta"
 // / asesor en Registrar venta, Lista de ventas, Métricas y Caja, sin importar su rol en Ventas.
 const ROLES_ADMIN_VENDEDOR = ["master","admin","admin_finanzas","admin_turnos"];
+// Reto Diciembre 2026 (pedido de Santiago, 11 dic): premio en efectivo a cada asesor que llegue a un %
+// de SU meta personal del mes con las ventas hechas hasta una fecha. Se mide igual que el
+// cumplimiento de Métricas (ventas sin servicios; Flexipago el día que se termina de pagar).
+const RETOS_MES = { "2026-12": [
+  { id:"r1", nombre:"Reto #1", pct:100, hasta:"2026-12-24", premio:300000 },
+  { id:"r2", nombre:"Reto #2", pct:150, hasta:"2026-12-31", premio:500000 },
+] };
 const esVendedorPosible = (u) => puede(u, "ventas.vendedor") && u.active;   // Permisos, Fase 3
 // Quién puede aprobar/rechazar notas crédito dentro de Ventas
 const esAdminDeVentas = (user) => user.role==="master" || user.role==="admin_finanzas";
@@ -12020,6 +12027,25 @@ function VentasMetricasScreen({ user, stores, users, ventas, ventasItems, ventas
     const meta = miembrosEquipoAdmin.reduce((s,d)=>s+d.meta,0);
     return { asesor:{ id:"__equipo_admin__", name:"Equipo admin" }, esEquipo:true, miembros:miembrosEquipoAdmin, sinServicios:venta, meta, idc: meta>0 ? Math.round(venta/meta*1000)/10 : null };
   })() : null;
+  // Reto del mes (RETOS_MES): avance de cada asesor (sin el Equipo admin) con sus ventas hasta la
+  // fecha de cada reto. Con una tienda elegida, solo los asesores que tienen días en esa tienda.
+  const retosDelMes = RETOS_MES[mesKey] || null;
+  const ventaAsesorHasta = (aId, hasta) => {
+    const vs = ventasDelMesTodasTiendas.filter(v=>v.vendedor_id===aId && v.fecha<=hasta);
+    const ids = new Set(vs.map(v=>v.id));
+    return sumaProductoConRecorte(itemsDelMesProductoTodasTiendas.filter(i=>ids.has(i.venta_id)))
+      + ajustesDelMesTodasTiendas.filter(aj=>aj.fecha<=hasta && ventaByIdGlobal[aj.venta_id]?.vendedor_id===aId).reduce((s,aj)=>s+Number(aj.diferencia||0),0)
+      + cierresDelMesTodasTiendas.filter(c=>c.vendedorId===aId && c.fechaCierre<=hasta).reduce((s,c)=>s+c.valorNeto,0);
+  };
+  const retoFilas = !retosDelMes ? [] : dataAsesoresTodasTiendas
+    .filter(d=>d.meta>0 && !enEquipoAdmin(d.asesor))
+    .filter(d=>!tiendaSel || Number((metasAsesor.find(m=>m.mes===mesKey && m.vendedor_id===d.asesor.id)?.dias_tienda||{})[tiendaSel]||0)>0)
+    .map(d=>({ ...d, pct: d.sinServicios/d.meta*100, retos: retosDelMes.map(r=>{
+      const venta = ventaAsesorHasta(d.asesor.id, r.hasta), objetivo = d.meta*r.pct/100;
+      const ganado = venta>=objetivo, cerrado = todayStr>r.hasta;
+      return { ...r, venta, objetivo, ganado, cerrado, falta:Math.max(0, objetivo-venta) };
+    }) }))
+    .sort((a,b)=>b.pct-a.pct);
   const rankingTodasTiendas = [...dataAsesoresTodasTiendas.filter(d=>!enEquipoAdmin(d.asesor)), ...(equipoAdmin?[equipoAdmin]:[])].filter(d=>d.idc!==null).sort((a,b)=>b.idc-a.idc);
 
   const dataTiendas = tiendasList.map(t=>{
@@ -12225,6 +12251,34 @@ function VentasMetricasScreen({ user, stores, users, ventas, ventasItems, ventas
       {/* Este ranking y la tabla de abajo ("Ventas por asesor") solo se muestran en "Todas las
           tiendas" — pedido explícito de Santiago: ya no existe versión por tienda de ninguno de
           los dos, así que en la pestaña de una tienda específica simplemente no aparecen. */}
+      {retoFilas.length>0 && (
+        <SeccionVenta icon="trophy" titulo="Reto Diciembre" derecha={retosDelMes.map(r=>{ const dias = diasEntre(todayStr, r.hasta); return `${r.nombre} · ${Number(r.hasta.slice(8))} dic${dias>0?` · ${dias} ${dias===1?"día":"días"}`:dias===0?" · hoy":" · cerrado"}`; }).join("   ")}>
+          <div style={{ display:"flex", flexDirection:"column", gap:10 }}>
+            {retoFilas.map(d=>{ const tope = 160, w = Math.min(d.pct, tope)/tope*100; return (
+              <div key={d.asesor.id} style={{ display:"grid", gridTemplateColumns:isMobile?"1fr":"minmax(0,1.1fr) minmax(0,1.4fr) auto", gap:isMobile?6:14, alignItems:"center", padding:"10px 12px", border:`1px solid ${C.border}`, borderRadius:12, background:"#fff" }}>
+                <div style={{ display:"flex", alignItems:"baseline", justifyContent:"space-between", gap:8, minWidth:0 }}>
+                  <span style={{ fontFamily:font.body, fontSize:14, fontWeight:700, color:C.text, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{d.asesor.name}</span>
+                  <span style={{ fontFamily:font.mono, fontSize:14, fontWeight:700, color:d.pct>=150?C.green:d.pct>=100?C.goldDark:C.text }}>{Math.round(d.pct)} %</span>
+                </div>
+                <div style={{ position:"relative", height:10, borderRadius:99, background:C.surfaceHover }}>
+                  <div style={{ position:"absolute", left:0, top:0, bottom:0, width:`${w}%`, borderRadius:99, background:d.pct>=150?C.green:d.pct>=100?C.gold:hexToRgba(C.gold,0.55) }}/>
+                  {retosDelMes.map(r=><div key={r.id} title={`${r.pct} %`} style={{ position:"absolute", top:-3, bottom:-3, left:`${r.pct/tope*100}%`, width:2, background:C.text, opacity:.55 }}/>)}
+                </div>
+                <div style={{ display:"flex", gap:6, flexWrap:"wrap", justifyContent:isMobile?"flex-start":"flex-end" }}>
+                  {d.retos.map(r=>(
+                    <span key={r.id} style={{ display:"inline-flex", alignItems:"center", gap:5, padding:"4px 9px", borderRadius:99, fontFamily:font.body, fontSize:11.5, fontWeight:700, whiteSpace:"nowrap",
+                      background: r.ganado ? hexToRgba(C.green,0.12) : r.cerrado ? C.surfaceHover : hexToRgba(C.gold,0.08),
+                      color: r.ganado ? C.green : r.cerrado ? C.textMuted : C.goldDark }}>
+                      {r.nombre} · {r.ganado ? `✓ ${fmtCOP(r.premio)}` : r.cerrado ? "No alcanzó" : `Faltan ${fmtCOP(r.falta)}`}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ); })}
+          </div>
+        </SeccionVenta>
+      )}
+
       {!tiendaSel && (<>
       <SeccionVenta icon="trophy" titulo={<span style={{ display:"inline-flex", alignItems:"center", gap:7 }}>Top asesores por cumplimiento
         <HoverTooltip label="ⓘ" labelStyle={{ fontSize:13, color:C.textMuted, fontWeight:400, textDecoration:"none" }} width={250}>
