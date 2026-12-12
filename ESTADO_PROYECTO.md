@@ -1245,6 +1245,11 @@ Pedido de Santiago: el módulo más intuitivo.
     renglón además de agregar el medio; si no, la plata quedaba en el día de la venta y el N.º se
     perdía. Lista de ventas: el registro de la factura muestra "3321 · 3351" y el de la Notacrédito
     "3351 · 3321"; el registro del día de la venta ya no muestra los medios del excedente.
+  - **Reto Diciembre (11 dic):** tarjeta en Métricas (solo dic 2026, `RETOS_MES`): Reto #1 = 100 % de la
+    meta personal con ventas hasta el 24 dic ($300.000); Reto #2 = 150 % hasta el 31 dic ($500.000);
+    se pueden ganar los dos. Mismo cálculo que el cumplimiento (ventas sin servicios, Flexipago al
+    completarse, Notacrédito en su fecha). Sin el Equipo admin. Con tienda elegida, solo asesores con
+    días en esa tienda. Estado por reto: ✓ premio / Faltan $X / No alcanzó (cuando pasa la fecha).
   - **Campaña de Navidad (6 dic 2026 – 15 ene 2027):** dos promociones nuevas en `PROMOCIONES`:
     🎄 Dije de navidad (total a pagar desde $299.000) y 🎁 Bono navideño (desde $349.000; el bono es
     para la siguiente compra, al usarlo se registra como descuento). Solo ventas normales. Una venta
