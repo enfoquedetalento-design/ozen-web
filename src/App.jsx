@@ -12251,33 +12251,54 @@ function VentasMetricasScreen({ user, stores, users, ventas, ventasItems, ventas
       {/* Este ranking y la tabla de abajo ("Ventas por asesor") solo se muestran en "Todas las
           tiendas" — pedido explícito de Santiago: ya no existe versión por tienda de ninguno de
           los dos, así que en la pestaña de una tienda específica simplemente no aparecen. */}
-      {retoFilas.length>0 && (
-        <SeccionVenta icon="trophy" titulo="Reto Diciembre" derecha={retosDelMes.map(r=>{ const dias = diasEntre(todayStr, r.hasta); return `${r.nombre} · ${Number(r.hasta.slice(8))} dic${dias>0?` · ${dias} ${dias===1?"día":"días"}`:dias===0?" · hoy":" · cerrado"}`; }).join("   ")}>
-          <div style={{ display:"flex", flexDirection:"column", gap:10 }}>
-            {retoFilas.map(d=>{ const tope = 160, w = Math.min(d.pct, tope)/tope*100; return (
-              <div key={d.asesor.id} style={{ display:"grid", gridTemplateColumns:isMobile?"1fr":"minmax(0,1.1fr) minmax(0,1.4fr) auto", gap:isMobile?6:14, alignItems:"center", padding:"10px 12px", border:`1px solid ${C.border}`, borderRadius:12, background:"#fff" }}>
+      {retoFilas.length>0 && (() => {
+        // Diseño navideño del Reto (11 dic 2026): crema, dorado y azul OZEN, como el afiche del reto.
+        const ORO = "#C9A35B", ORO_OSC = "#9C7A36", AZUL = C.goldDark;
+        const estrella = (x, y, t, o) => <svg key={`${x}-${y}`} width={t} height={t} viewBox="0 0 24 24" aria-hidden="true" style={{ position:"absolute", left:x, top:y, opacity:o, pointerEvents:"none" }}><path d="M12 0 L14 10 L24 12 L14 14 L12 24 L10 14 L0 12 L10 10 Z" fill={ORO}/></svg>;
+        return (
+        <div style={{ position:"relative", overflow:"hidden", marginBottom:16, borderRadius:20, border:`1px solid ${hexToRgba(ORO,0.55)}`, background:"linear-gradient(165deg, #FFFDF8 0%, #FBF3E4 55%, #F5E9D3 100%)", boxShadow:`0 14px 34px -20px ${hexToRgba(ORO_OSC,0.7)}`, padding:isMobile?"18px 14px":"24px 26px" }}>
+          {estrella("4%", 14, 14, .8)}{estrella("12%", 46, 8, .5)}{estrella("88%", 18, 16, .8)}{estrella("94%", 60, 9, .5)}{estrella("80%", 8, 7, .45)}
+          <div style={{ textAlign:"center", marginBottom:16 }}>
+            <div style={{ fontFamily:font.body, fontSize:11, letterSpacing:"0.32em", color:ORO_OSC, fontWeight:700 }}>RETO</div>
+            <div style={{ fontFamily:font.body, fontSize:isMobile?28:34, fontWeight:800, letterSpacing:"0.04em", color:AZUL, lineHeight:1.05 }}>DICIEMBRE</div>
+            <div style={{ width:90, height:1.5, background:`linear-gradient(90deg, transparent, ${ORO}, transparent)`, margin:"8px auto 6px" }}/>
+            <div style={{ fontFamily:font.body, fontSize:11, letterSpacing:"0.18em", color:C.textMuted, textTransform:"uppercase" }}>Metas que nos llevan más lejos</div>
+          </div>
+          <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:isMobile?8:14, maxWidth:560, margin:"0 auto 18px" }}>
+            {retosDelMes.map(r=>{ const dias = diasEntre(todayStr, r.hasta); const ganadores = retoFilas.filter(d=>d.retos.find(x=>x.id===r.id)?.ganado).length; return (
+              <div key={r.id} style={{ textAlign:"center", borderRadius:14, border:`1px solid ${hexToRgba(ORO,0.6)}`, background:"rgba(255,255,255,0.75)", padding:isMobile?"10px 8px":"12px 14px" }}>
+                <div style={{ display:"inline-block", padding:"3px 12px", borderRadius:99, background:`linear-gradient(90deg, ${ORO}, ${ORO_OSC})`, color:"#fff", fontFamily:font.body, fontSize:11.5, fontWeight:800, letterSpacing:"0.06em" }}>{r.nombre.toUpperCase()}</div>
+                <div style={{ fontFamily:font.body, fontSize:12.5, color:C.text, marginTop:7 }}><b>{r.pct} %</b> de la meta al <b>{Number(r.hasta.slice(8))} dic</b></div>
+                <div style={{ fontFamily:font.mono, fontSize:isMobile?19:23, fontWeight:800, color:AZUL, marginTop:4 }}>{fmtCOP(r.premio)}</div>
+                <div style={{ fontFamily:font.body, fontSize:11, color:ORO_OSC, fontWeight:700, marginTop:2 }}>{dias>0 ? `${dias} ${dias===1?"día":"días"}` : dias===0 ? "Hoy" : "Cerrado"}{ganadores>0 ? ` · ${ganadores} ${ganadores===1?"ganador":"ganadores"}` : ""}</div>
+              </div>
+            ); })}
+          </div>
+          <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
+            {retoFilas.map(d=>{ const tope = 160, w = Math.min(d.pct, tope)/tope*100; const gano = d.retos.some(r=>r.ganado); return (
+              <div key={d.asesor.id} style={{ display:"grid", gridTemplateColumns:isMobile?"1fr":"minmax(0,1.1fr) minmax(0,1.4fr) auto", gap:isMobile?6:14, alignItems:"center", padding:"10px 12px", borderRadius:12, background:"#fff", border:`1px solid ${gano?hexToRgba(ORO,0.7):hexToRgba(ORO,0.25)}` }}>
                 <div style={{ display:"flex", alignItems:"baseline", justifyContent:"space-between", gap:8, minWidth:0 }}>
-                  <span style={{ fontFamily:font.body, fontSize:14, fontWeight:700, color:C.text, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{d.asesor.name}</span>
-                  <span style={{ fontFamily:font.mono, fontSize:14, fontWeight:700, color:d.pct>=150?C.green:d.pct>=100?C.goldDark:C.text }}>{Math.round(d.pct)} %</span>
+                  <span style={{ fontFamily:font.body, fontSize:14, fontWeight:700, color:C.text, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{gano && <span style={{ color:ORO }}>★ </span>}{d.asesor.name}</span>
+                  <span style={{ fontFamily:font.mono, fontSize:14, fontWeight:800, color:d.pct>=100?ORO_OSC:AZUL }}>{Math.round(d.pct)} %</span>
                 </div>
-                <div style={{ position:"relative", height:10, borderRadius:99, background:C.surfaceHover }}>
-                  <div style={{ position:"absolute", left:0, top:0, bottom:0, width:`${w}%`, borderRadius:99, background:d.pct>=150?C.green:d.pct>=100?C.gold:hexToRgba(C.gold,0.55) }}/>
-                  {retosDelMes.map(r=><div key={r.id} title={`${r.pct} %`} style={{ position:"absolute", top:-3, bottom:-3, left:`${r.pct/tope*100}%`, width:2, background:C.text, opacity:.55 }}/>)}
+                <div style={{ position:"relative", height:10, borderRadius:99, background:hexToRgba(ORO,0.14) }}>
+                  <div style={{ position:"absolute", left:0, top:0, bottom:0, width:`${w}%`, borderRadius:99, background:d.pct>=100?`linear-gradient(90deg, ${ORO}, ${ORO_OSC})`:`linear-gradient(90deg, ${hexToRgba(AZUL,0.55)}, ${AZUL})` }}/>
+                  {retosDelMes.map(r=><div key={r.id} title={`${r.pct} %`} style={{ position:"absolute", top:-4, bottom:-4, left:`${r.pct/tope*100}%`, width:2, borderRadius:2, background:ORO_OSC }}/>)}
                 </div>
                 <div style={{ display:"flex", gap:6, flexWrap:"wrap", justifyContent:isMobile?"flex-start":"flex-end" }}>
                   {d.retos.map(r=>(
-                    <span key={r.id} style={{ display:"inline-flex", alignItems:"center", gap:5, padding:"4px 9px", borderRadius:99, fontFamily:font.body, fontSize:11.5, fontWeight:700, whiteSpace:"nowrap",
-                      background: r.ganado ? hexToRgba(C.green,0.12) : r.cerrado ? C.surfaceHover : hexToRgba(C.gold,0.08),
-                      color: r.ganado ? C.green : r.cerrado ? C.textMuted : C.goldDark }}>
-                      {r.nombre} · {r.ganado ? `✓ ${fmtCOP(r.premio)}` : r.cerrado ? "No alcanzó" : `Faltan ${fmtCOP(r.falta)}`}
+                    <span key={r.id} style={{ display:"inline-flex", alignItems:"center", gap:5, padding:"4px 10px", borderRadius:99, fontFamily:font.body, fontSize:11.5, fontWeight:700, whiteSpace:"nowrap",
+                      background: r.ganado ? `linear-gradient(90deg, ${ORO}, ${ORO_OSC})` : r.cerrado ? C.surfaceHover : hexToRgba(AZUL,0.06),
+                      color: r.ganado ? "#fff" : r.cerrado ? C.textMuted : AZUL, border: r.ganado ? "none" : `1px solid ${r.cerrado?C.border:hexToRgba(AZUL,0.15)}` }}>
+                      {r.ganado ? `★ ${r.nombre} · ganó ${fmtCOP(r.premio)}` : r.cerrado ? `${r.nombre} · no alcanzó` : `🎁 ${fmtCOP(r.premio)} · faltan ${fmtCOP(r.falta)}`}
                     </span>
                   ))}
                 </div>
               </div>
             ); })}
           </div>
-        </SeccionVenta>
-      )}
+        </div>
+        ); })()}
 
       {!tiendaSel && (<>
       <SeccionVenta icon="trophy" titulo={<span style={{ display:"inline-flex", alignItems:"center", gap:7 }}>Top asesores por cumplimiento
