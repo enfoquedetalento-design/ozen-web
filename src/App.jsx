@@ -12028,7 +12028,7 @@ function VentasMetricasScreen({ user, stores, users, ventas, ventasItems, ventas
     return { asesor:{ id:"__equipo_admin__", name:"Equipo admin" }, esEquipo:true, miembros:miembrosEquipoAdmin, sinServicios:venta, meta, idc: meta>0 ? Math.round(venta/meta*1000)/10 : null };
   })() : null;
   // Reto del mes (RETOS_MES): avance de cada asesor (sin el Equipo admin) con sus ventas hasta la
-  // fecha de cada reto. Con una tienda elegida, solo los asesores que tienen días en esa tienda.
+  // fecha de cada reto. Solo se muestra en "Todas las tiendas" (14 dic 2026, pedido de Santiago).
   const retosDelMes = RETOS_MES[mesKey] || null;
   const ventaAsesorHasta = (aId, hasta) => {
     const vs = ventasDelMesTodasTiendas.filter(v=>v.vendedor_id===aId && v.fecha<=hasta);
@@ -12039,7 +12039,6 @@ function VentasMetricasScreen({ user, stores, users, ventas, ventasItems, ventas
   };
   const retoFilas = !retosDelMes ? [] : dataAsesoresTodasTiendas
     .filter(d=>d.meta>0 && !enEquipoAdmin(d.asesor))
-    .filter(d=>!tiendaSel || Number((metasAsesor.find(m=>m.mes===mesKey && m.vendedor_id===d.asesor.id)?.dias_tienda||{})[tiendaSel]||0)>0)
     .map(d=>({ ...d, pct: d.sinServicios/d.meta*100, retos: retosDelMes.map(r=>{
       const venta = ventaAsesorHasta(d.asesor.id, r.hasta), objetivo = d.meta*r.pct/100;
       const ganado = venta>=objetivo, cerrado = todayStr>r.hasta;
@@ -12251,7 +12250,7 @@ function VentasMetricasScreen({ user, stores, users, ventas, ventasItems, ventas
       {/* Este ranking y la tabla de abajo ("Ventas por asesor") solo se muestran en "Todas las
           tiendas" — pedido explícito de Santiago: ya no existe versión por tienda de ninguno de
           los dos, así que en la pestaña de una tienda específica simplemente no aparecen. */}
-      {retoFilas.length>0 && (() => {
+      {!tiendaSel && retoFilas.length>0 && (() => {
         // Diseño navideño del Reto (11 dic 2026): crema, dorado y azul OZEN, como el afiche del reto.
         const ORO = "#C9A35B", ORO_OSC = "#9C7A36", AZUL = C.goldDark;
         const estrella = (x, y, t, o) => <svg key={`${x}-${y}`} width={t} height={t} viewBox="0 0 24 24" aria-hidden="true" style={{ position:"absolute", left:x, top:y, opacity:o, pointerEvents:"none" }}><path d="M12 0 L14 10 L24 12 L14 14 L12 24 L10 14 L0 12 L10 10 Z" fill={ORO}/></svg>;
