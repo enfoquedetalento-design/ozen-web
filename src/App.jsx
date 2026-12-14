@@ -15448,6 +15448,9 @@ registrarPermisos({ grupo:"operaciones", label:"Operaciones", ic:"box", permisos
   { id:"operaciones.externas.fecha", label:"Cambiar la fecha de entrega de una orden ya creada (queda No a tiempo)", r:{ master:1 }, nota:OPER_NOTA_LIDER },
   { id:"operaciones.externas.valor", label:"Ponerle el valor a una orden creada con \"Valor por definir\"", r:{ master:1, tienda:1 }, nota:OPER_NOTA_LIDER },
   { id:"operaciones.externas.cancelar", label:"Cancelar una orden", sensible:true, r:{ master:1 }, nota:OPER_NOTA_LIDER },
+  // (14 dic 2026, Santiago) Borrar una orden creada HOY, por si se cometió un error (como en la Lista
+  // de ventas). Solo órdenes del mismo día y sin venta asociada; la base de datos lo exige también.
+  { id:"operaciones.externas.borrar", label:"Borrar una orden creada hoy (por error)", r:{ master:1, tienda:"solo hoy" } },
   { id:"operaciones.garantias.decidir", label:"Decidir si una garantía se cubre", sensible:true, r:{ master:1 }, nota:OPER_NOTA_LIDER },
   { id:"operaciones.lider.asignar", label:"Elegir al líder de Operaciones", sensible:true, r:{ master:1 } },
   // Internas (parte 2): crea quien registra órdenes; las mueve solo el líder (o Master).
@@ -15821,7 +15824,7 @@ function OperNuevaOrden({ user, users, stores, clientes, onCreada, onCancelar, i
     if(fechaEst < todayStr){ setMsg("La fecha estimada de entrega no puede ser anterior a hoy."); return; }
     if(tipo!=="garantia" && fechaEst > sumarDiasHabiles(todayStr, OPER_DIAS_MAXIMO)){ setMsg(`La fecha estimada no puede pasar de la fecha máxima (${OPER_DIAS_MAXIMO} días hábiles: ${fechaCorta(sumarDiasHabiles(todayStr, OPER_DIAS_MAXIMO))}).`); return; }
     // Una orden no puede quedar en $0: o lleva valor, o se marca "No aplica" (pedido de Santiago).
-    if(pago==="debe" && Number(valor||0)<=0){ setMsg("Falta el valor. Si todavía no se sabe, marca \"Valor por definir\"; si no se cobra, \"No aplica\"."); return; }
+    if((pago==="debe" || pago==="pago") && Number(valor||0)<=0){ setMsg("Falta el valor. Si todavía no se sabe, marca \"Valor por definir\"; si no se cobra, \"No aplica\"."); return; }
     setGuardando(true);
     const asesor = users.find(u=>String(u.id)===String(asesorId));
     const ahora = new Date().toISOString();
@@ -15830,9 +15833,9 @@ function OperNuevaOrden({ user, users, stores, clientes, onCreada, onCancelar, i
       fecha:todayStr, tipo, tienda_id:tiendaId, tienda_origen_id:esTraslado?origenId:null,
       asesor_id:String(asesorId), asesor_nombre:asesor?.name||"", registrado_por:user.name, registrado_por_id:String(user.id),
       cliente_nombre:cliente.trim(), cliente_telefono:telefono.trim(), descripcion:descripcion.trim(),
-      valor:pago==="debe"?Number(valor||0):0, estado_pago:pago, fecha_estimada_entrega:fechaEst, fecha_entrega_original:fechaEst, reprogramada:false,
+      valor:(pago==="debe" || pago==="pago")?Number(valor||0):0, estado_pago:pago, fecha_estimada_entrega:fechaEst, fecha_entrega_original:fechaEst, reprogramada:false,
       etapa:etapa0, etapa_desde:ahora,
-      historial:[{ en:ahora, por:asesor?.name||user.name, cuenta:user.name, accion:"creada", etapa:etapa0 }],
+      historial:[{ en:ahora, por:asesor?.name||user.name, cuenta:user.name, accion:"creada", etapa:etapa0, ...(pago==="pago" ? { nota:"Pagada al crear la orden" } : {}) }],
     }).select().single();
     setGuardando(false);
     if(error || !data){ setMsg("No se pudo guardar la orden. Revisa la conexión e intenta de nuevo."); sonidoError(); return; }
@@ -15875,13 +15878,14 @@ function OperNuevaOrden({ user, users, stores, clientes, onCreada, onCancelar, i
       <div style={{ display:"grid", gridTemplateColumns:isMobile?"1fr":"1fr 1fr 1fr", gap:isMobile?0:14 }}>
         <div style={{ marginBottom:14 }}>
           <div style={{ fontSize:11, color:C.textMuted, fontFamily:font.body, marginBottom:5, textTransform:"uppercase", letterSpacing:"0.07em" }}>¿Se cobra?</div>
-          <div style={{ display:"flex", gap:8 }}>
+          <div style={{ display:"flex", gap:8, flexWrap:"wrap" }}>
             <button type="button" onClick={()=>setPago("debe")} style={operChip(pago==="debe")}>Sí, tiene valor</button>
+            <button type="button" onClick={()=>setPago("pago")} style={operChip(pago==="pago")}>Pagado</button>
             <button type="button" onClick={()=>{ setPago("por_definir"); setValor(""); }} style={operChip(pago==="por_definir")}>Valor por definir</button>
             <button type="button" onClick={()=>{ setPago("no_aplica"); setValor(""); }} style={operChip(pago==="no_aplica")}>No aplica</button>
           </div>
         </div>
-        <CurrencyField label="Valor" value={pago!=="debe"?"":valor} onChange={setValor} disabled={pago!=="debe"} placeholder={pago==="no_aplica"?"No aplica":pago==="por_definir"?"Por definir":""}/>
+        <CurrencyField label="Valor" value={(pago==="debe" || pago==="pago")?valor:""} onChange={setValor} disabled={!(pago==="debe" || pago==="pago")} placeholder={pago==="no_aplica"?"No aplica":pago==="por_definir"?"Por definir":""}/>
         {tipo==="garantia"
           ? <div style={{ fontFamily:font.body, fontSize:12.5, color:C.textMuted, lineHeight:1.45, alignSelf:"center" }}>Decidir la garantía a más tardar: <strong style={{ color:C.text }}>{operFechaLarga(sumarDiasHabiles(todayStr, OPER_DIAS_GARANTIA))}</strong></div>
           : <Field label="Fecha estimada de entrega" type="date" value={fechaEst} onChange={setFechaEst}/>}
@@ -15900,7 +15904,7 @@ function OperNuevaOrden({ user, users, stores, clientes, onCreada, onCancelar, i
 
 // Una orden en la lista. Cerrada muestra el resumen; al tocarla se abre el detalle con las etapas,
 // las acciones (según permisos) y el historial de movimientos.
-function OperOrdenCard({ op, stores, user, users, liderId, abierto, onToggle, onCambio, onRecargar, onVerOrden, onCobrar, quienId, setQuienId, isMobile }) {
+function OperOrdenCard({ op, stores, user, users, liderId, abierto, onToggle, onCambio, onRecargar, onBorrada, onVerOrden, onCobrar, quienId, setQuienId, isMobile }) {
   const [modo, setModo] = useState(null); // null | "avanzar" | "devolver" | "cancelar" | "garantia"
   const [texto, setTexto] = useState("");
   const [decision, setDecision] = useState("");
@@ -15920,6 +15924,15 @@ function OperOrdenCard({ op, stores, user, users, liderId, abierto, onToggle, on
   // Llegar a "Lista en tienda" después de la fecha máxima es grave: pide el motivo.
   const fechaMax = operFechaMaxima(op);
   const pasaMaximo = siguiente?.id==="lista" && !operGarantiaSinGestion(op) && !!fechaMax && todayStr > fechaMax;
+  const puedeBorrar = op.fecha===todayStr && !op.venta_id && puedeOper(user, "operaciones.externas.borrar", liderId);
+  const borrar = async () => {
+    if(!await confirmarEscribiendo(`Esto borra para siempre la orden N° ${op.numero} (${op.cliente_nombre}). No se puede deshacer.\n\nEscribe BORRAR para confirmar.`, "BORRAR")) return;
+    setOcupado(true); setMsg("");
+    const { data, error } = await supabase.from("operaciones_externas").delete().eq("id", op.id).eq("fecha", todayStr).select();
+    setOcupado(false);
+    if(error || !data || !data.length){ setMsg("No se pudo borrar la orden. Solo se pueden borrar las órdenes creadas hoy y sin venta."); sonidoError(); return; }
+    if(onBorrada) onBorrada(op.id); else onRecargar();
+  };
   const abrirModo = (m) => { setMsg(""); setTexto(""); setDecision(""); setModo(prev=>prev===m?null:m); };
   // Todo cambio se guarda SOLO si la orden sigue en la etapa que se está viendo: si otra persona
   // ya la movió desde otro computador, no se pisa — se avisa y se recarga la lista.
@@ -16081,6 +16094,7 @@ function OperOrdenCard({ op, stores, user, users, liderId, abierto, onToggle, on
             {!cerrada && !operCumplida(op) && !garantiaPendiente && vence && puede("operaciones.externas.fecha") && <Btn sm variant="ghost" onClick={()=>{ abrirModo("fecha"); setNuevaFecha(vence); }} disabled={ocupado}><Icon n="cal" s={14}/>Cambiar fecha de entrega</Btn>}
             {anterior && puede("operaciones.externas.devolver") && <Btn sm variant="ghost" onClick={()=>abrirModo("devolver")} disabled={ocupado}>Devolver una etapa</Btn>}
             {!cerrada && puede("operaciones.externas.cancelar") && <Btn sm variant="danger" onClick={()=>abrirModo("cancelar")} disabled={ocupado}>Cancelar orden</Btn>}
+            {puedeBorrar && <Btn sm variant="ghost" onClick={borrar} disabled={ocupado} style={{ color:C.red }}><Icon n="x" s={14}/>Borrar orden</Btn>}
           </div>
           {modo==="avanzar" && siguiente && (
             <div style={cajaAccion}>
@@ -16371,7 +16385,7 @@ function OperacionesExternasScreen({ user, users, stores, ops, setOps, sols, ven
           : filtradas.slice(0, limite).map(op=>(
               <div key={op.id} id={`oper-${op.id}`}><OperOrdenCard op={op} stores={stores} user={user} users={users} liderId={liderId} isMobile={isMobile}
                 abierto={abiertoId===op.id} onToggle={()=>setAbiertoId(prev=>prev===op.id?null:op.id)}
-                onCambio={actualizarOrden} onRecargar={()=>onCargar()} onVerOrden={()=>setOrdenVista(op)} onCobrar={onCobrar}
+                onCambio={actualizarOrden} onRecargar={()=>onCargar()} onBorrada={(id)=>{ setOps(prev=>prev.filter(o=>o.id!==id)); setAbiertoId(null); }} onVerOrden={()=>setOrdenVista(op)} onCobrar={onCobrar}
                 quienId={quienId} setQuienId={setQuienId}/></div>
             ))}
       {vista==="lista" && filtradas.length>limite && <div style={{ textAlign:"center", marginTop:6 }}><Btn sm variant="ghost" onClick={()=>setLimite(l=>l+40)}>Ver más ({filtradas.length-limite})</Btn></div>}
