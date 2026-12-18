@@ -12277,45 +12277,47 @@ function VentasMetricasScreen({ user, stores, users, ventas, ventasItems, ventas
           tiendas" — pedido explícito de Santiago: ya no existe versión por tienda de ninguno de
           los dos, así que en la pestaña de una tienda específica simplemente no aparecen. */}
       {!tiendaSel && retoFilas.length>0 && (() => {
-        // Diseño navideño del Reto (11 dic 2026): crema, dorado y azul OZEN, como el afiche del reto.
+        // Reto del mes (18 dic 2026, rediseño): encabezado en una sola línea con los premios en
+        // píldoras, y cada asesor con su foto. Crema, dorado y azul OZEN, como el afiche.
         const ORO = "#C9A35B", ORO_OSC = "#9C7A36", AZUL = C.goldDark;
-        const estrella = (x, y, t, o) => <svg key={`${x}-${y}`} width={t} height={t} viewBox="0 0 24 24" aria-hidden="true" style={{ position:"absolute", left:x, top:y, opacity:o, pointerEvents:"none" }}><path d="M12 0 L14 10 L24 12 L14 14 L12 24 L10 14 L0 12 L10 10 Z" fill={ORO}/></svg>;
         return (
-        <div style={{ position:"relative", overflow:"hidden", marginBottom:16, borderRadius:20, border:`1px solid ${hexToRgba(ORO,0.55)}`, background:"linear-gradient(165deg, #FFFDF8 0%, #FBF3E4 55%, #F5E9D3 100%)", boxShadow:`0 14px 34px -20px ${hexToRgba(ORO_OSC,0.7)}`, padding:isMobile?"18px 14px":"24px 26px" }}>
-          {estrella("4%", 14, 14, .8)}{estrella("12%", 46, 8, .5)}{estrella("88%", 18, 16, .8)}{estrella("94%", 60, 9, .5)}{estrella("80%", 8, 7, .45)}
-          <div style={{ textAlign:"center", marginBottom:16 }}>
-            <div style={{ fontFamily:font.body, fontSize:11, letterSpacing:"0.32em", color:ORO_OSC, fontWeight:700 }}>RETO</div>
-            <div style={{ fontFamily:font.body, fontSize:isMobile?28:34, fontWeight:800, letterSpacing:"0.04em", color:AZUL, lineHeight:1.05 }}>DICIEMBRE</div>
-            <div style={{ width:90, height:1.5, background:`linear-gradient(90deg, transparent, ${ORO}, transparent)`, margin:"8px auto 6px" }}/>
-            <div style={{ fontFamily:font.body, fontSize:11, letterSpacing:"0.18em", color:C.textMuted, textTransform:"uppercase" }}>Metas que nos llevan más lejos</div>
+        <div style={{ position:"relative", marginBottom:16, borderRadius:18, border:`1px solid ${hexToRgba(ORO,0.5)}`, background:"linear-gradient(165deg, #FFFDF8 0%, #FAF2E3 100%)", padding:isMobile?"14px 12px":"16px 18px" }}>
+          <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", gap:10, flexWrap:"wrap", marginBottom:12 }}>
+            <div style={{ display:"flex", alignItems:"center", gap:8 }}>
+              <span style={{ color:ORO, fontSize:16, lineHeight:1 }}>✦</span>
+              <span style={{ fontFamily:font.body, fontSize:16, fontWeight:800, letterSpacing:"0.08em", color:AZUL }}>RETO DICIEMBRE</span>
+            </div>
+            <div style={{ display:"flex", gap:6, flexWrap:"wrap" }}>
+              {retosDelMes.map(r=>{ const dias = diasEntre(todayStr, r.hasta); const ganadores = retoFilas.filter(d=>d.retos.find(x=>x.id===r.id)?.ganado).length; return (
+                <span key={r.id} title={`${r.nombre}: ${r.pct} % de la meta al ${Number(r.hasta.slice(8))} dic`} style={{ display:"inline-flex", alignItems:"center", gap:6, padding:"4px 10px 4px 4px", borderRadius:99, background:"#fff", border:`1px solid ${hexToRgba(ORO,0.55)}`, fontFamily:font.body, fontSize:12, color:C.text, whiteSpace:"nowrap" }}>
+                  <span style={{ padding:"2px 8px", borderRadius:99, background:`linear-gradient(90deg, ${ORO}, ${ORO_OSC})`, color:"#fff", fontWeight:800, fontSize:11 }}>{r.pct} %</span>
+                  <b style={{ fontFamily:font.mono, color:AZUL }}>{fmtCOP(r.premio)}</b>
+                  <span style={{ color:C.textMuted }}>{Number(r.hasta.slice(8))} dic · {dias>0 ? `${dias} d` : dias===0 ? "hoy" : "cerrado"}{ganadores>0 ? ` · ★ ${ganadores}` : ""}</span>
+                </span>
+              ); })}
+            </div>
           </div>
-          <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:isMobile?8:14, maxWidth:560, margin:"0 auto 18px" }}>
-            {retosDelMes.map(r=>{ const dias = diasEntre(todayStr, r.hasta); const ganadores = retoFilas.filter(d=>d.retos.find(x=>x.id===r.id)?.ganado).length; return (
-              <div key={r.id} style={{ textAlign:"center", borderRadius:14, border:`1px solid ${hexToRgba(ORO,0.6)}`, background:"rgba(255,255,255,0.75)", padding:isMobile?"10px 8px":"12px 14px" }}>
-                <div style={{ display:"inline-block", padding:"3px 12px", borderRadius:99, background:`linear-gradient(90deg, ${ORO}, ${ORO_OSC})`, color:"#fff", fontFamily:font.body, fontSize:11.5, fontWeight:800, letterSpacing:"0.06em" }}>{r.nombre.toUpperCase()}</div>
-                <div style={{ fontFamily:font.body, fontSize:12.5, color:C.text, marginTop:7 }}><b>{r.pct} %</b> de la meta al <b>{Number(r.hasta.slice(8))} dic</b></div>
-                <div style={{ fontFamily:font.mono, fontSize:isMobile?19:23, fontWeight:800, color:AZUL, marginTop:4 }}>{fmtCOP(r.premio)}</div>
-                <div style={{ fontFamily:font.body, fontSize:11, color:ORO_OSC, fontWeight:700, marginTop:2 }}>{dias>0 ? `${dias} ${dias===1?"día":"días"}` : dias===0 ? "Hoy" : "Cerrado"}{ganadores>0 ? ` · ${ganadores} ${ganadores===1?"ganador":"ganadores"}` : ""}</div>
-              </div>
-            ); })}
-          </div>
-          <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
-            {retoFilas.map(d=>{ const tope = 160, w = Math.min(d.pct, tope)/tope*100; const gano = d.retos.some(r=>r.ganado); return (
-              <div key={d.asesor.id} style={{ display:"grid", gridTemplateColumns:isMobile?"1fr":"minmax(0,1.1fr) minmax(0,1.4fr) auto", gap:isMobile?6:14, alignItems:"center", padding:"10px 12px", borderRadius:12, background:"#fff", border:`1px solid ${gano?hexToRgba(ORO,0.7):hexToRgba(ORO,0.25)}` }}>
+          <div style={{ display:"flex", flexDirection:"column", gap:6 }}>
+            {retoFilas.map((d,idx)=>{ const tope = 160, w = Math.min(d.pct, tope)/tope*100; const gano = d.retos.some(r=>r.ganado); return (
+              <div key={d.asesor.id} style={{ display:"grid", gridTemplateColumns:isMobile?"auto minmax(0,1fr)":"auto minmax(0,0.9fr) minmax(0,1.3fr) auto", gap:isMobile?"6px 10px":12, alignItems:"center", padding:"7px 10px", borderRadius:12, background:"#fff", border:`1px solid ${gano?hexToRgba(ORO,0.65):hexToRgba(ORO,0.2)}` }}>
+                <span style={{ position:"relative", display:"inline-flex", gridRow:isMobile?"span 2":undefined }}>
+                  <FotoPersona persona={d.asesor} size={isMobile?36:34} style={{ boxShadow:`0 0 0 2px ${gano?ORO:"#fff"}, 0 0 0 3px ${hexToRgba(ORO,gano?0.35:0.25)}` }}/>
+                  <span style={{ position:"absolute", right:-4, bottom:-4, minWidth:16, height:16, padding:"0 3px", boxSizing:"border-box", borderRadius:99, background:idx<3?ORO:C.surfaceHover, color:idx<3?"#fff":C.textMuted, fontFamily:font.mono, fontSize:9.5, fontWeight:800, display:"grid", placeItems:"center", border:"1.5px solid #fff" }}>{idx+1}</span>
+                </span>
                 <div style={{ display:"flex", alignItems:"baseline", justifyContent:"space-between", gap:8, minWidth:0 }}>
-                  <span style={{ fontFamily:font.body, fontSize:14, fontWeight:700, color:C.text, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{gano && <span style={{ color:ORO }}>★ </span>}{d.asesor.name}</span>
-                  <span style={{ fontFamily:font.mono, fontSize:14, fontWeight:800, color:d.pct>=100?ORO_OSC:AZUL }}>{Math.round(d.pct)} %</span>
+                  <span style={{ fontFamily:font.body, fontSize:13.5, fontWeight:700, color:C.text, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{d.asesor.name}</span>
+                  <span style={{ fontFamily:font.mono, fontSize:13.5, fontWeight:800, color:d.pct>=100?ORO_OSC:AZUL }}>{Math.round(d.pct)} %</span>
                 </div>
-                <div style={{ position:"relative", height:10, borderRadius:99, background:hexToRgba(ORO,0.14) }}>
-                  <div style={{ position:"absolute", left:0, top:0, bottom:0, width:`${w}%`, borderRadius:99, background:d.pct>=100?`linear-gradient(90deg, ${ORO}, ${ORO_OSC})`:`linear-gradient(90deg, ${hexToRgba(AZUL,0.55)}, ${AZUL})` }}/>
-                  {retosDelMes.map(r=><div key={r.id} title={`${r.pct} %`} style={{ position:"absolute", top:-4, bottom:-4, left:`${r.pct/tope*100}%`, width:2, borderRadius:2, background:ORO_OSC }}/>)}
+                <div style={{ position:"relative", height:8, borderRadius:99, background:hexToRgba(ORO,0.14), gridColumn:isMobile?"2":undefined }}>
+                  <div style={{ position:"absolute", left:0, top:0, bottom:0, width:`${w}%`, borderRadius:99, background:d.pct>=100?`linear-gradient(90deg, ${ORO}, ${ORO_OSC})`:`linear-gradient(90deg, ${hexToRgba(AZUL,0.5)}, ${AZUL})` }}/>
+                  {retosDelMes.map(r=><div key={r.id} title={`${r.pct} %`} style={{ position:"absolute", top:-3, bottom:-3, left:`${r.pct/tope*100}%`, width:2, borderRadius:2, background:ORO_OSC }}/>)}
                 </div>
-                <div style={{ display:"flex", gap:6, flexWrap:"wrap", justifyContent:isMobile?"flex-start":"flex-end" }}>
+                <div style={{ display:"flex", gap:5, flexWrap:"wrap", justifyContent:isMobile?"flex-start":"flex-end", gridColumn:isMobile?"1 / -1":undefined }}>
                   {d.retos.map(r=>(
-                    <span key={r.id} style={{ display:"inline-flex", alignItems:"center", gap:5, padding:"4px 10px", borderRadius:99, fontFamily:font.body, fontSize:11.5, fontWeight:700, whiteSpace:"nowrap",
-                      background: r.ganado ? `linear-gradient(90deg, ${ORO}, ${ORO_OSC})` : r.cerrado ? C.surfaceHover : hexToRgba(AZUL,0.06),
-                      color: r.ganado ? "#fff" : r.cerrado ? C.textMuted : AZUL, border: r.ganado ? "none" : `1px solid ${r.cerrado?C.border:hexToRgba(AZUL,0.15)}` }}>
-                      {r.ganado ? `★ ${r.nombre} · ganó ${fmtCOP(r.premio)}` : r.cerrado ? `${r.nombre} · no alcanzó` : `🎁 ${fmtCOP(r.premio)} · faltan ${fmtCOP(r.falta)}`}
+                    <span key={r.id} style={{ display:"inline-flex", alignItems:"center", gap:4, padding:"3px 9px", borderRadius:99, fontFamily:font.body, fontSize:11, fontWeight:700, whiteSpace:"nowrap",
+                      background: r.ganado ? `linear-gradient(90deg, ${ORO}, ${ORO_OSC})` : r.cerrado ? C.surfaceHover : hexToRgba(AZUL,0.05),
+                      color: r.ganado ? "#fff" : r.cerrado ? C.textMuted : AZUL, border: r.ganado ? "none" : `1px solid ${r.cerrado?C.border:hexToRgba(AZUL,0.14)}` }}>
+                      {r.ganado ? `★ ${fmtCOP(r.premio)}` : r.cerrado ? `${r.pct} % · no alcanzó` : `${r.pct} % · faltan ${fmtCOP(r.falta)}`}
                     </span>
                   ))}
                 </div>
