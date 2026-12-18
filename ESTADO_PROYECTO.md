@@ -1276,7 +1276,7 @@ Pedido de Santiago: el módulo más intuitivo.
     meses", "Un mes…" (mes + año), "Año pasado", "Un año…" y "Todo el historial" (desde
     `CONS_INICIO_HISTORIAL` = jul 2021). Comparar "Periodo anterior" con "Un mes…" toma el mes completo anterior.
   - **#producto en ventas normales y Black Weekend (26 nov):** en Registrar venta, el renglón
-    "Venta" (producto) se llena igual que el Flexipago: un #producto (6 dígitos) y su valor por
+    "Venta" (producto) se llena igual que el Flexipago: un #producto (texto libre desde el 18 dic; antes 6 dígitos) y su valor por
     pieza, "+ Agregar otro producto"; el valor del renglón es la suma (se guarda en
     `ventas_items.codigos_producto`, el mismo campo del Flexipago). El descuento sigue igual.
     Corregir factura / Notacrédito Siigo conservan los códigos al reescribir renglones. Promociones:

@@ -8507,7 +8507,7 @@ function VentaCard({ inicialExpandido, sinEncabezado, venta, stores, user, esAdm
                   <div style={{ fontSize:11, color:C.textMuted, fontFamily:font.body, textTransform:"uppercase", letterSpacing:"0.07em", margin:"10px 0 6px" }}>Códigos de producto</div>
                   {ncCodigos.map((c,idx)=>(
                     <div key={idx} style={{ display:"grid", gridTemplateColumns: ncCodigos.length>1 ? "1fr 1fr auto" : "1fr 1fr", gap:6, marginBottom:6, alignItems:"center" }}>
-                      <input value={c.codigo} onChange={e=>setNcCodigos(prev=>prev.map((x,i2)=>i2===idx?{...x,codigo:e.target.value.replace(/\D/g,"").slice(0,6)}:x))} placeholder="#producto" inputMode="numeric" maxLength={6} style={{ background:C.surfaceAlt, border:`1px solid ${C.border}`, borderRadius:7, padding:"9px 11px", color:C.text, fontSize:13, fontFamily:font.body, outline:"none", boxSizing:"border-box" }}/>
+                      <input value={c.codigo} onChange={e=>setNcCodigos(prev=>prev.map((x,i2)=>i2===idx?{...x,codigo:e.target.value.slice(0,40)}:x))} placeholder="#producto" style={{ background:C.surfaceAlt, border:`1px solid ${C.border}`, borderRadius:7, padding:"9px 11px", color:C.text, fontSize:13, fontFamily:font.body, outline:"none", boxSizing:"border-box" }}/>
                       <CurrencyField value={c.valor} onChange={v2=>setNcCodigos(prev=>prev.map((x,i2)=>i2===idx?{...x,valor:v2}:x))} noMargin/>
                       {ncCodigos.length>1 && <button onClick={()=>setNcCodigos(prev=>prev.filter((_,i2)=>i2!==idx))} style={{ background:"none", border:"none", color:C.red, cursor:"pointer" }}>✕</button>}
                     </div>
@@ -8928,9 +8928,9 @@ function VentasRegistrarScreen({ enVentana, ordenACobrar, onOrdenCobrada, tienda
   // producto, para obligar al asesor a desglosarlos bien en vez de poner un total a ojo.
   const itemValorCodigosFlexipago = itemCodigosFlexipago.reduce((s,c)=>s+Number(c.valor||0),0);
   const itemValorNum = itemUsaCodigos ? itemValorCodigosFlexipago : Number(itemValor||0);
-  // Venta: cada fila escrita debe tener código (6 dígitos) y valor; al menos una.
+  // Venta: cada fila escrita debe tener #producto (texto libre desde el 18 dic 2026) y valor; al menos una.
   const codigosVentaEscritos = itemCodigosFlexipago.filter(c=>c.codigo.trim()||c.valor.trim());
-  const itemCodigosVentaValidos = codigosVentaEscritos.length>0 && codigosVentaEscritos.every(c=>/^\d{6}$/.test(c.codigo.trim()) && Number(c.valor||0)>0);
+  const itemCodigosVentaValidos = codigosVentaEscritos.length>0 && codigosVentaEscritos.every(c=>c.codigo.trim()!=="" && Number(c.valor||0)>0);
   const itemDescuentoInput = Number(itemDescuento||0);
   const itemDescuentoNum = itemDescuentoTipo==="porcentaje" ? Math.round(itemValorNum*itemDescuentoInput/100) : itemDescuentoInput;
   const itemNeto = itemValorNum - itemDescuentoNum;
@@ -9192,7 +9192,7 @@ function VentasRegistrarScreen({ enVentana, ordenACobrar, onOrdenCobrada, tienda
                   <div style={{ fontSize:11, color:C.textMuted, fontFamily:font.body, textTransform:"uppercase", letterSpacing:"0.07em", marginBottom:6 }}>Productos del Flexipago</div>
                   {itemCodigosFlexipago.map((c,idx)=>(
                     <div key={idx} style={{ display:"grid", gridTemplateColumns: itemCodigosFlexipago.length>1 ? "1fr 1fr auto" : "1fr 1fr", gap:6, marginBottom:6, alignItems:"center" }}>
-                      <input value={c.codigo} onChange={e=>setCodigoFlexipago(idx,"codigo",e.target.value.replace(/\D/g,"").slice(0,6))} placeholder="#producto" inputMode="numeric" maxLength={6} style={{ background:C.surfaceAlt, border:`1px solid ${C.border}`, borderRadius:7, padding:"9px 11px", color:C.text, fontSize:13, fontFamily:font.body, outline:"none", boxSizing:"border-box" }}/>
+                      <input value={c.codigo} onChange={e=>setCodigoFlexipago(idx,"codigo",e.target.value.slice(0,40))} placeholder="#producto" style={{ background:C.surfaceAlt, border:`1px solid ${C.border}`, borderRadius:7, padding:"9px 11px", color:C.text, fontSize:13, fontFamily:font.body, outline:"none", boxSizing:"border-box" }}/>
                       <CurrencyField value={c.valor} onChange={v=>setCodigoFlexipago(idx,"valor",v)} noMargin/>
                       {itemCodigosFlexipago.length>1 && <button onClick={()=>quitarCodigoFlexipago(idx)} style={{ background:"none", border:"none", color:C.red, cursor:"pointer" }}>✕</button>}
                     </div>
@@ -9240,9 +9240,9 @@ function VentasRegistrarScreen({ enVentana, ordenACobrar, onOrdenCobrada, tienda
                         <div style={{ fontSize:11, color:C.textMuted, fontFamily:font.body, textTransform:"uppercase", letterSpacing:"0.07em" }}>Productos vendidos</div>
                         <div style={{ fontSize:11.5, color:C.textMuted, fontFamily:font.body }}>{codigosVentaEscritos.length} {codigosVentaEscritos.length===1?"pieza":"piezas"}</div>
                       </div>
-                      {itemCodigosFlexipago.map((c,idx)=>{ const malo = (c.codigo.trim()||c.valor.trim()) && !/^\d{6}$/.test(c.codigo.trim()); return (
+                      {itemCodigosFlexipago.map((c,idx)=>{ const malo = !!c.valor.trim() && !c.codigo.trim(); return (
                         <div key={idx} style={{ display:"grid", gridTemplateColumns: itemCodigosFlexipago.length>1 ? "1fr 1fr auto" : "1fr 1fr", gap:6, marginBottom:6, alignItems:"center" }}>
-                          <input value={c.codigo} onChange={e=>setCodigoFlexipago(idx,"codigo",e.target.value.replace(/\D/g,"").slice(0,6))} placeholder="#producto" inputMode="numeric" maxLength={6} title="6 dígitos" style={{ background:C.surfaceAlt, border:`1px solid ${malo?C.red:C.border}`, borderRadius:7, padding:"9px 11px", color:C.text, fontSize:13, fontFamily:font.body, outline:"none", width:"100%", boxSizing:"border-box" }}/>
+                          <input value={c.codigo} onChange={e=>setCodigoFlexipago(idx,"codigo",e.target.value.slice(0,40))} placeholder="#producto" style={{ background:C.surfaceAlt, border:`1px solid ${malo?C.red:C.border}`, borderRadius:7, padding:"9px 11px", color:C.text, fontSize:13, fontFamily:font.body, outline:"none", width:"100%", boxSizing:"border-box" }}/>
                           <CurrencyField value={c.valor} onChange={v=>setCodigoFlexipago(idx,"valor",v)} noMargin/>
                           {itemCodigosFlexipago.length>1 && <button onClick={()=>quitarCodigoFlexipago(idx)} title="Quitar producto" style={{ background:"none", border:"none", color:C.red, cursor:"pointer" }}>✕</button>}
                         </div>
@@ -9502,7 +9502,7 @@ function VentasListaScreen({ user, stores, users, ventas, setVentas, ventasItems
     if(textos.some(t=>t && sinTildes(t).includes(q))) return true;
     const its = idx.items[v.id]||[];
     if(its.some(i=>(i.pagos||[]).some(p=>p.numero_autorizacion && sinTildes(p.numero_autorizacion).includes(q)))) return true;
-    if(q.length>=4 && its.some(i=>(i.codigos_producto||[]).some(c=>c && c.codigo && String(c.codigo).includes(q)))) return true;   // #producto
+    if(q.length>=4 && its.some(i=>(i.codigos_producto||[]).some(c=>c && c.codigo && sinTildes(String(c.codigo)).includes(q)))) return true;   // #producto
     if((idx.abonos[v.id]||[]).some(a=>mediosDeAbono(a).some(p=>p.numero_autorizacion && sinTildes(p.numero_autorizacion).includes(q)))) return true;
     if(qNum.length>=4){
       const nums = [v.total, v.valor_original, ...valores, ...its.map(i=>i.valor)].filter(x=>x!==null && x!==undefined).map(x=>String(Math.round(Number(x))));
@@ -15474,6 +15474,8 @@ registrarPermisos({ grupo:"operaciones", label:"Operaciones", ic:"box", permisos
   { id:"operaciones.externas.devolver", label:"Devolver una orden a la etapa anterior", r:{ master:1 }, nota:OPER_NOTA_LIDER },
   { id:"operaciones.externas.fecha", label:"Cambiar la fecha de entrega de una orden ya creada (queda No a tiempo)", r:{ master:1 }, nota:OPER_NOTA_LIDER },
   { id:"operaciones.externas.valor", label:"Ponerle el valor a una orden creada con \"Valor por definir\"", r:{ master:1, tienda:1 }, nota:OPER_NOTA_LIDER },
+  // (18 dic 2026, Santiago) Marcar pagada una orden que se cobró aparte (no con el botón Cobrar).
+  { id:"operaciones.externas.marcar_pagada", label:"Marcar pagada una orden que se cobró aparte", r:{ master:1, tienda:1 } },
   { id:"operaciones.externas.cancelar", label:"Cancelar una orden", sensible:true, r:{ master:1 }, nota:OPER_NOTA_LIDER },
   // (14 dic 2026, Santiago) Borrar una orden creada HOY, por si se cometió un error (como en la Lista
   // de ventas). Solo órdenes del mismo día y sin venta asociada; la base de datos lo exige también.
@@ -15999,6 +16001,12 @@ function OperOrdenCard({ op, stores, user, users, liderId, abierto, onToggle, on
     const { data } = await supabase.from("operaciones_externas").update({ historial }).eq("id", op.id).select();
     if(data && data[0]) onCambio(data[0]);
   };
+  const marcarPagada = async () => {
+    const v = op.estado_pago==="debe" && Number(op.valor)>0 ? Number(op.valor) : Number(String(nuevoValor||"").replace(/[^\d]/g,""));
+    if(!v){ setMsg("Escribe el valor que se cobró."); return; }
+    await guardarCambio({ valor:v, estado_pago:"pago" }, { accion:"cobro", nota:`Marcada como pagada (cobrada aparte) · ${fmtCOP(v)}` });
+    setNuevoValor("");
+  };
   const ponerValor = async () => {
     const v = Number(String(nuevoValor||"").replace(/[^\d]/g,""));
     if(!v){ setMsg("Escribe el valor."); return; }
@@ -16116,6 +16124,7 @@ function OperOrdenCard({ op, stores, user, users, liderId, abierto, onToggle, on
             {siguiente && !garantiaPendiente && puede("operaciones.externas.avanzar") && !(siguiente.id==="entregada" && operDebePlata(op)) && <Btn sm onClick={()=>abrirModo("avanzar")} disabled={ocupado}><Icon n="right" s={14}/>Pasar a: {siguiente.label}</Btn>}
             {siguiente && siguiente.id==="entregada" && operDebePlata(op) && <span style={{ display:"inline-flex", alignItems:"center", fontFamily:font.body, fontSize:12.5, color:C.amber, fontWeight:700, padding:"0 4px" }}>{op.estado_pago==="por_definir" ? "Para entregarla: primero ponerle el valor y cobrarla" : "Para entregarla: primero cobrarla"}</span>}
             {op.estado_pago==="por_definir" && op.etapa!=="cancelada" && puede("operaciones.externas.valor") && <Btn sm onClick={()=>{ abrirModo("valor"); setNuevoValor(""); }} disabled={ocupado}><Icon n="cash" s={14}/>Poner valor</Btn>}
+            {(op.estado_pago==="debe" || op.estado_pago==="por_definir") && op.etapa!=="cancelada" && puedeOper(user, "operaciones.externas.marcar_pagada", liderId) && <Btn sm variant="ghost" onClick={()=>{ abrirModo("pagada"); setNuevoValor(""); }} disabled={ocupado}><Icon n="check" s={14}/>Marcar pagada</Btn>}
             {garantiaPendiente && puede("operaciones.garantias.decidir") && <Btn sm onClick={()=>abrirModo("garantia")} disabled={ocupado}><Icon n="check" s={14}/>Decidir la garantía</Btn>}
             <Btn sm variant="ghost" onClick={onVerOrden}><Icon n="receipt" s={14}/>Orden para el cliente</Btn>
             {!cerrada && OPER_ETAPAS_ESPERA_CLIENTE.has(op.etapa) && (operNumeroWhatsApp(op.cliente_telefono)
@@ -16161,6 +16170,14 @@ function OperOrdenCard({ op, stores, user, users, liderId, abierto, onToggle, on
               </>}
               <Field label="Respuesta para el cliente" value={texto} onChange={setTexto} multiline rows={2} placeholder="Qué se va a hacer, o por qué no aplica la garantía"/>
               <div style={{ display:"flex", gap:8 }}><Btn sm onClick={decidirGarantia} disabled={ocupado}>{ocupado ? "Guardando…" : "Guardar decisión"}</Btn><Btn sm variant="ghost" onClick={()=>setModo(null)} disabled={ocupado}>Cerrar</Btn></div>
+            </div>
+          )}
+          {modo==="pagada" && (
+            <div style={cajaAccion}>
+              {op.estado_pago==="debe" && Number(op.valor)>0
+                ? <div style={{ fontFamily:font.body, fontSize:13.5, color:C.text, marginBottom:10 }}>¿Confirmas que la orden <strong>{op.numero}</strong> ya se pagó ({fmtCOP(op.valor)})?</div>
+                : <div style={{ maxWidth:260 }}><CurrencyField label="Valor que se cobró" value={nuevoValor} onChange={setNuevoValor}/></div>}
+              <div style={{ display:"flex", gap:8 }}><Btn sm variant="success" onClick={marcarPagada} disabled={ocupado}>{ocupado ? "Guardando…" : "Sí, marcar pagada"}</Btn><Btn sm variant="ghost" onClick={()=>setModo(null)} disabled={ocupado}>Cerrar</Btn></div>
             </div>
           )}
           {modo==="valor" && (
