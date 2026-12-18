@@ -995,13 +995,13 @@ const ADVISOR_TABS          = [{ id:"schedule",icon:"📅",label:"Turnos" },{ id
 const ADMIN_TABS_VENTAS     = [{ id:"metricas",icon:"📊",label:"Métricas" },{ id:"mas",icon:"➕",label:"Registrar venta" },{ id:"lista",icon:"📋",label:"Lista de ventas" }];
 // Escuela OZEN (área "capacitacion"): "Mis cursos" para quien toma cursos (no visualizador),
 // "Progreso" para admins y visualizador, y "Administrar cursos" para todos los admins.
-const ADMIN_TABS_CAPACITACION = [{ id:"mis_cursos",icon:"📚",label:"Mis cursos" },{ id:"progreso",icon:"📊",label:"Progreso" },{ id:"cursos_admin",icon:"🛠️",label:"Administrar cursos" }];
+const ADMIN_TABS_CAPACITACION = [{ id:"mis_cursos",icon:"📚",label:"Mis cursos" },{ id:"progreso",icon:"📊",label:"Progreso" },{ id:"capsulas",icon:"💬",label:"Cápsulas" },{ id:"cursos_admin",icon:"🛠️",label:"Administrar cursos" }];
 // Operaciones (área "operaciones"): por ahora solo Externas (parte 1). Internas e Indicadores son
 // las partes 2 y 3 — ver "OPERACIONES" más abajo.
 const ADMIN_TABS_OPERACIONES = [{ id:"op_externas",icon:"🧰",label:"Externas · clientes",corto:"Externas" },{ id:"op_internas",icon:"📦",label:"Internas · tiendas",corto:"Internas" },{ id:"op_indicadores",icon:"📊",label:"Indicadores" },{ id:"op_producto",icon:"🏷️",label:"Producto" }];
 // El + de Operaciones sale si la persona puede crear una orden de cliente o generar producto.
 const opMasDisponible = (user, liderOper) => puedeOper(user, "operaciones.externas.crear", liderOper) || puedeOper(user, "operaciones.internas.crear", liderOper) || (!esCuentaTienda(user) && puedeOper(user, "operaciones.producto.ver", liderOper));
-const tabsCapacitacion = (user) => ADMIN_TABS_CAPACITACION.filter(t => t.id==="mis_cursos" ? tomaCapacitaciones(user) : t.id==="cursos_admin" ? puedeEditarCapacitacion(user) : puede(user, "escuela.progreso"));
+const tabsCapacitacion = (user) => ADMIN_TABS_CAPACITACION.filter(t => t.id==="mis_cursos" ? tomaCapacitaciones(user) : (t.id==="cursos_admin" || t.id==="capsulas") ? puedeEditarCapacitacion(user) : puede(user, "escuela.progreso"));
 const puedeUsarAreas = (user) => user.role==="admin" || user.role==="master" || user.role==="visualizador" || user.role==="admin_finanzas" || user.role==="admin_turnos";
 // Quién ve la pantalla de módulos al entrar y el selector de áreas arriba: los admins (puedeUsarAreas)
 // y los asesores (solo Asistencia y Escuela OZEN). La cuenta de tienda no: va directo a Ventas.
@@ -1163,7 +1163,7 @@ const passwordVencida = (u) => {
 // las pestañas del área con una línea que se desliza a la pestaña elegida, y bajo ellas una franja
 // fina del color de la tienda (cuando la pantalla trabaja sobre una tienda). En celular las
 // pestañas bajan a una barra inferior, como antes.
-const TAB_ICON = { marcar:"pin", mi_historial:"history", dashboard:"grid", records:"list", turnos:"cal", mi_asistencia:"pin", reports:"chart", seguimiento:"check", acuerdos:"lock", equipo:"users", guion:"flag", indicadores:"chart", checkin:"pin", history:"history", schedule:"cal", firmar:"pen", registrar:"plus", lista:"list", metricas:"chart", caja:"wallet", mis_cursos:"book", progreso:"chart", cursos_admin:"wrench", op_externas:"wrench", op_internas:"box", op_indicadores:"chart", op_producto:"tag" };
+const TAB_ICON = { marcar:"pin", mi_historial:"history", dashboard:"grid", records:"list", turnos:"cal", mi_asistencia:"pin", reports:"chart", seguimiento:"check", acuerdos:"lock", equipo:"users", guion:"flag", indicadores:"chart", checkin:"pin", history:"history", schedule:"cal", firmar:"pen", registrar:"plus", lista:"list", metricas:"chart", caja:"wallet", mis_cursos:"book", progreso:"chart", capsulas:"note", cursos_admin:"wrench", op_externas:"wrench", op_internas:"box", op_indicadores:"chart", op_producto:"tag" };
 const AREAS_NAV = [
   { id:"ventas", label:"Ventas", ic:"receipt" },
   { id:"operaciones", label:"Operaciones", ic:"box" },
@@ -1605,7 +1605,7 @@ function DockPestanas({ tabs, tab, setTab }) {
 // Flexipagos por recordarle al cliente (si ve la Lista de ventas), órdenes de clientes de
 // Operaciones y solicitudes internas atrasadas (si ve Operaciones; las internas no para cuentas de
 // tienda). Cuenta de tienda: solo lo de su tienda; las demás: todas.
-function CampanaGeneral({ user, stores, tiendaIds, ventas, ventasItems, ventasAbonos, verFlex, ops, sols, onIrAOrden, onIrAFlexipago }) {
+function CampanaGeneral({ user, stores, tiendaIds, ventas, ventasItems, ventasAbonos, verFlex, ops, sols, onIrAOrden, onIrAFlexipago, extraGrupos=[] }) {
   const variasTiendas = tiendaIds.length>1;
   const flex = !verFlex ? [] : tiendaIds.flatMap(tid=>flexipagosPorVencer(tid, ventas, ventasItems, ventasAbonos, todayStr))
     .sort((a,b)=> a.vencido!==b.vencido ? (a.vencido?-1:1) : (a.diasRestantes60??999)-(b.diasRestantes60??999));
@@ -1621,6 +1621,7 @@ function CampanaGeneral({ user, stores, tiendaIds, ventas, ventasItems, ventasAb
       })) },
       { titulo:"Órdenes de clientes", items:operItemsCampana((ops||[]).filter(o=>operVisiblePara(o, user)), stores, onIrAOrden) },
       { titulo:"Solicitudes internas atrasadas", items:operItemsCampanaInt((sols||[]).filter(x=>operIntVisiblePara(x, user)), stores, onIrAOrden) },
+      ...extraGrupos,
     ]}/>
   );
 }
@@ -4308,6 +4309,9 @@ function TurnosScreen({ users, setUsers, stores, setStores, turnosGlobales, setT
 // (la burbuja ya lo tiene), y la cámara y los avisos se pintan encima de todo (portal al body),
 // porque dentro del vidrio de la burbuja quedarían encerrados en ella.
 function CheckInScreen({ user, records, onRecord, onRefresh, onRecordUpdated, stores, asignaciones, turnosHorarios, enVentana }) {
+  // Cápsula de Escuela OZEN: a los asesores se les pide antes de marcar "Inicio almuerzo" (si no
+  // hay cápsula o no cargó, se marca normal), y al marcar la salida se les muestra su resultado.
+  const capCtx = useContext(CapsulaCtx);
   const encima = (el) => enVentana ? createPortal(<div style={{ position:"relative", zIndex:1100 }}>{el}</div>, document.body) : el;
   const [selStore,setSelStore]=useState(""),[selShift,setSelShift]=useState(""),[locked,setLocked]=useState(false),[showCamera,setShowCamera]=useState(false),[recording,setRecording]=useState(false),[toast,setToast]=useState(null),[toastError,setToastError]=useState(false);
   const [celebraAsis,setCelebraAsis]=useState(null), celebraAsisN=useRef(0); // Navidad: celebración al marcar asistencia
@@ -4437,9 +4441,11 @@ function CheckInScreen({ user, records, onRecord, onRefresh, onRecordUpdated, st
   // — así, aunque los datos en memoria estuvieran desactualizados por lo que sea (cambio de cuenta,
   // la app se quedó abierta desde otro momento del día, etc.), nunca se guarda un evento repetido
   // ni se tapa un registro real con uno nuevo.
+  const seguirAbrirCamara=async()=>{ setRefrescandoAntesDeCapturar(true); await refreshTodayRecs(); setRefrescandoAntesDeCapturar(false); setShowCamera(true); };
   const abrirCamara=async()=>{
     if(!navigator.onLine){ setToastError(true); setToast("📡 Sin conexión — conéctate a internet para poder registrar."); return; }
-    setRefrescandoAntesDeCapturar(true); await refreshTodayRecs(); setRefrescandoAntesDeCapturar(false); setShowCamera(true);
+    if(nextEvent==="inicio_almuerzo" && user.role==="advisor" && capCtx?.pendienteHoy){ capCtx.abrirHoy(()=>{ seguirAbrirCamara(); }); return; }
+    await seguirAbrirCamara();
   };
   const handleCapture=async(photoBase64,capturedAt)=>{ setShowCamera(false);
     // Se revisa otra vez aquí (no solo al abrir la cámara) porque la conexión pudo caerse en los
@@ -4503,6 +4509,7 @@ function CheckInScreen({ user, records, onRecord, onRefresh, onRecordUpdated, st
       // Navidad: destellos que caen y un saludo de temporada según lo que se marcó.
       if(NAVIDAD){ const k = ++celebraAsisN.current; setCelebraAsis({ k, evento:nextEvent }); setTimeout(()=>setCelebraAsis(c=>c&&c.k===k?null:c), 3600); }
       setToastError(false);setToast(`✓ ${EVENT_LABELS[nextEvent]} registrada`);setTimeout(()=>setToast(null),3000);
+      if(nextEvent==="salida" && capCtx?.alSalir) capCtx.alSalir();
     } else {
       sonidoError();
       console.error(error);
@@ -12302,7 +12309,7 @@ function VentasMetricasScreen({ user, stores, users, ventas, ventasItems, ventas
               <div key={d.asesor.id} style={{ display:"grid", gridTemplateColumns:isMobile?"auto minmax(0,1fr)":"auto minmax(0,0.9fr) minmax(0,1.3fr) auto", gap:isMobile?"6px 10px":12, alignItems:"center", padding:"7px 10px", borderRadius:12, background:"#fff", border:`1px solid ${gano?hexToRgba(ORO,0.65):hexToRgba(ORO,0.2)}` }}>
                 <span style={{ position:"relative", display:"inline-flex", gridRow:isMobile?"span 2":undefined }}>
                   <FotoPersona persona={d.asesor} size={isMobile?36:34} style={{ boxShadow:`0 0 0 2px ${gano?ORO:"#fff"}, 0 0 0 3px ${hexToRgba(ORO,gano?0.35:0.25)}` }}/>
-                  <span style={{ position:"absolute", right:-4, bottom:-4, minWidth:16, height:16, padding:"0 3px", boxSizing:"border-box", borderRadius:99, background:idx<3?ORO:C.surfaceHover, color:idx<3?"#fff":C.textMuted, fontFamily:font.mono, fontSize:9.5, fontWeight:800, display:"grid", placeItems:"center", border:"1.5px solid #fff" }}>{idx+1}</span>
+                  <span style={{ position:"absolute", right:-4, bottom:-4, minWidth:17, height:17, padding:"0 2px", boxSizing:"border-box", borderRadius:99, background:idx<3?ORO:C.surfaceHover, color:idx<3?"#fff":C.textMuted, fontFamily:font.body, fontSize:9.5, fontWeight:800, lineHeight:1, display:"flex", alignItems:"center", justifyContent:"center", textAlign:"center", fontVariantNumeric:"tabular-nums", border:"1.5px solid #fff" }}>{idx+1}</span>
                 </span>
                 <div style={{ display:"flex", alignItems:"baseline", justifyContent:"space-between", gap:8, minWidth:0 }}>
                   <span style={{ fontFamily:font.body, fontSize:13.5, fontWeight:700, color:C.text, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{d.asesor.name}</span>
@@ -14722,6 +14729,257 @@ const fmtCuando = (iso) => {
   if(dias<7) return `hace ${dias} días`;
   return fmtFechaCorta(iso);
 };
+// ── CÁPSULAS DE PREGUNTAS (Escuela OZEN, 18 dic 2026) ─────────────────────────────
+// Una pregunta de repaso por día programado (master y líderes la programan en Escuela OZEN ›
+// Cápsulas). Aparece como burbuja pequeña en las cuentas personales (no en las de tienda) y en la
+// campana. Asesores: es obligatoria antes de marcar "Inicio almuerzo" (si no carga, no bloquea).
+// La respuesta correcta y el top se ven cuando respondió el 80% de los asesores en turno ese día
+// (o de los asesores activos, si nadie tiene turno) y, para los asesores, además después de marcar
+// su salida. Al día siguiente quedan abiertas para todos. Top: acertaron, ordenados por el tiempo
+// entre abrir la cápsula y responder (horas del servidor). Tablas: sql/capsulas.sql.
+const CAPSULA_PCT_REVELAR = 0.8;
+const CapsulaCtx = createContext(null);
+const capsulaPuedeResponder = (user) => !!user && !esCuentaTienda(user) && tomaCapacitaciones(user);
+const capsulaGrupoReferencia = (cap, users, asignaciones) => {
+  const asesores = (users||[]).filter(u=>u.role==="advisor" && u.active!==false);
+  const enTurno = asesores.filter(u=>(asignaciones||[]).some(a=>String(a.asesor_id)===String(u.id) && a.fecha===cap.fecha && a.tienda_id));
+  return enTurno.length ? enTurno : asesores;
+};
+const capsulaAvance = (cap, users, asignaciones, respuestas) => {
+  const grupo = capsulaGrupoReferencia(cap, users, asignaciones);
+  const ids = new Set((respuestas||[]).filter(r=>r.capsula_id===cap.id).map(r=>r.usuario_id));
+  const n = grupo.filter(u=>ids.has(String(u.id))).length;
+  return { n, total:grupo.length, pct: grupo.length ? n/grupo.length : 1, respondieron: ids.size };
+};
+const capsulaSalidaMarcada = (user, fecha, records) => (records||[]).some(r=>r.user_id===user.id && r.date===fecha && (r.event==="salida" || (r.event==="omitido" && r.time==="salida")));
+const capsulaRevelada = (cap, user, d) => {
+  if(!cap) return false;
+  if(cap.fecha < todayStr) return true;
+  if(cap.fecha > todayStr) return false;
+  if(capsulaAvance(cap, d.users, d.asignaciones, d.respuestas).pct < CAPSULA_PCT_REVELAR) return false;
+  return user.role!=="advisor" || capsulaSalidaMarcada(user, cap.fecha, d.records);
+};
+const capsulaTiempos = (cap, respuestas, aperturas) => (respuestas||[]).filter(r=>r.capsula_id===cap.id).map(r=>{
+  const a = (aperturas||[]).find(x=>x.capsula_id===cap.id && x.usuario_id===r.usuario_id);
+  return { ...r, ms: a ? Math.max(0, new Date(r.created_at) - new Date(a.created_at)) : null };
+});
+const capsulaTop = (cap, respuestas, aperturas) => capsulaTiempos(cap, respuestas, aperturas).filter(r=>r.acierto)
+  .sort((a,b)=>(a.ms??1e13)-(b.ms??1e13) || (a.created_at||"").localeCompare(b.created_at||""));
+const fmtSegundos = (ms) => ms==null ? "—" : `${(ms/1000).toFixed(1).replace(".",",")} s`;
+const fmtDiaCapsula = (fecha) => new Date(fecha+"T12:00:00").toLocaleDateString("es-CO",{ weekday:"long", day:"numeric", month:"short" });
+const capsulaCopiaPregunta = (p, cursos, lecciones) => ({
+  enunciado:p.enunciado, tipo:p.tipo||"unica", opciones:Array.isArray(p.opciones)?p.opciones:[], correctas:correctasDe(p),
+  explicacion:p.explicacion||null, imagen_url:p.imagen_url||null,
+  curso:(cursos||[]).find(c=>c.id===p.curso_id)?.titulo||null, leccion:(lecciones||[]).find(l=>l.id===p.leccion_id)?.titulo||null,
+});
+
+// Ventana de la cápsula: pregunta → respuesta guardada → (cuando se revela) correcta, explicación y top.
+function CapsulaPanel({ cap, user, datos, setAperturas, setRespuestas, onCerrar, alResponder, isMobile }) {
+  const q = cap.pregunta || {};
+  const opciones = Array.isArray(q.opciones) ? q.opciones : [];
+  const [orden] = useState(()=>barajar(opciones.map((_,i)=>i)));
+  const [elegidas, setElegidas] = useState([]);
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState("");
+  const uid = String(user.id);
+  const mia = (datos.respuestas||[]).find(r=>r.capsula_id===cap.id && r.usuario_id===uid);
+  const abierta = cap.fecha===todayStr;
+  // Al abrir se traen las respuestas y aperturas al día de esta cápsula (para el 80% y el top).
+  useEffect(()=>{
+    supabase.from("capsula_respuestas").select("*").eq("capsula_id",cap.id).then(({ data })=>{ if(Array.isArray(data)) setRespuestas(prev=>[...prev.filter(r=>r.capsula_id!==cap.id), ...data]); }, ()=>{});
+    supabase.from("capsula_aperturas").select("*").eq("capsula_id",cap.id).then(({ data })=>{ if(Array.isArray(data)) setAperturas(prev=>[...prev.filter(r=>r.capsula_id!==cap.id), ...data]); }, ()=>{});
+  }, [cap.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(()=>{
+    if(mia || !abierta) return;
+    if((datos.aperturas||[]).some(a=>a.capsula_id===cap.id && a.usuario_id===uid)) return;
+    supabase.from("capsula_aperturas").insert({ capsula_id:cap.id, usuario_id:uid }).select().single()
+      .then(({ data })=>{ if(data) setAperturas(prev=>[...prev, data]); }, ()=>{});
+  }, [cap.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const multiple = q.tipo==="multiple";
+  const enviar = async (sel) => {
+    if(guardando || !sel.length) return;
+    setGuardando(true); setError("");
+    const ok = (q.correctas||[]);
+    const acierto = sel.length===ok.length && sel.every(x=>ok.includes(x));
+    const { data, error:err } = await supabase.from("capsula_respuestas").insert({ capsula_id:cap.id, usuario_id:uid, usuario_nombre:user.name, elegidas:sel, acierto }).select().single();
+    if(err || !data){
+      const { data:ya } = await supabase.from("capsula_respuestas").select("*").eq("capsula_id",cap.id).eq("usuario_id",uid).maybeSingle();
+      setGuardando(false);
+      if(ya){ setRespuestas(prev=>[...prev.filter(r=>r.id!==ya.id), ya]); if(alResponder) alResponder(); return; }
+      if(alResponder){ alResponder(); return; }   // nunca deja a nadie sin poder marcar el almuerzo
+      setError("No se pudo guardar. Revisa tu conexión."); return;
+    }
+    setGuardando(false);
+    setRespuestas(prev=>[...prev, data]);
+    if(alResponder) alResponder();
+  };
+  const revelada = mia ? capsulaRevelada(cap, user, datos) : cap.fecha<todayStr;
+  const av = capsulaAvance(cap, datos.users, datos.asignaciones, datos.respuestas);
+  const top = capsulaTop(cap, datos.respuestas, datos.aperturas);
+  const miPos = mia?.acierto ? top.findIndex(r=>r.usuario_id===uid)+1 : 0;
+  const miTiempo = mia ? capsulaTiempos(cap, [mia], datos.aperturas)[0]?.ms : null;
+  const caja = (i, estado) => {
+    const col = estado==="ok" ? C.green : estado==="ko" ? C.red : null;
+    return { display:"block", width:"100%", textAlign:"left", fontFamily:font.body, fontSize:14, padding:"11px 13px", borderRadius:12, marginBottom:7, cursor:mia||!abierta?"default":"pointer",
+      border:`1px solid ${col || (elegidas.includes(i) ? C.gold : C.border)}`, background: col ? `${col}1A` : elegidas.includes(i) ? C.surfaceHover : "#fff", color: col || C.text, fontWeight: col?700:500 };
+  };
+  return createPortal(
+    <div style={{ position:"fixed", inset:0, zIndex:1300, background:"rgba(26,59,82,0.32)", display:"flex", alignItems:isMobile?"flex-end":"center", justifyContent:"center" }} onClick={onCerrar}>
+      <div onClick={e=>e.stopPropagation()} className="ozen-pane-anim-modulo" style={{ width:"100%", maxWidth:isMobile?"100%":440, maxHeight:"88vh", overflowY:"auto", background:"#fff", borderRadius:isMobile?"22px 22px 0 0":20, padding:isMobile?"18px 16px calc(20px + env(safe-area-inset-bottom, 0px))":"20px 22px 22px", boxShadow:"0 -20px 50px -24px rgba(26,59,82,0.55)", fontFamily:font.body, boxSizing:"border-box" }}>
+        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", gap:10 }}>
+          <div style={{ fontSize:11, letterSpacing:"0.14em", textTransform:"uppercase", color:C.gold, fontWeight:700 }}>Cápsula · {fmtDiaCapsula(cap.fecha)}</div>
+          <button onClick={onCerrar} aria-label="Cerrar" style={{ border:"none", background:"transparent", cursor:"pointer", color:C.textMuted, padding:4 }}><Icon n="x" s={18}/></button>
+        </div>
+        <div style={{ fontSize:16.5, fontWeight:700, color:C.text, margin:"8px 0 12px", lineHeight:1.3 }}>{q.enunciado}</div>
+        {q.imagen_url && <img src={q.imagen_url} alt="" style={{ width:"100%", maxHeight:220, objectFit:"contain", borderRadius:12, border:`1px solid ${C.border}`, marginBottom:10, background:C.surfaceAlt }}/>}
+        {!mia && abierta ? (
+          <>
+            {orden.map(i=>(
+              <button key={i} disabled={guardando} onClick={()=>{ if(multiple) setElegidas(s=>s.includes(i)?s.filter(x=>x!==i):[...s,i]); else { setElegidas([i]); enviar([i]); } }} style={caja(i)}>{opciones[i]}</button>
+            ))}
+            {multiple && <Btn full onClick={()=>enviar(elegidas)} disabled={guardando||!elegidas.length}>{guardando?"Guardando...":"Responder"}</Btn>}
+            {guardando && !multiple && <div style={{ fontSize:12.5, color:C.textMuted }}>Guardando...</div>}
+            {error && <div style={{ fontSize:13, color:C.red, marginTop:6 }}>{error}</div>}
+          </>
+        ) : !revelada ? (
+          <>
+            {orden.filter(i=>mia?.elegidas?.includes(i)).map(i=><div key={i} style={caja(i)}>{opciones[i]}</div>)}
+            <div style={{ fontSize:14, fontWeight:700, color:C.goldDark, marginTop:4 }}>✓ Respuesta guardada{miTiempo!=null?` · ${fmtSegundos(miTiempo)}`:""}</div>
+            <div style={{ fontSize:12.5, color:C.textMuted, marginTop:4 }}>{av.n} de {av.total} han respondido</div>
+          </>
+        ) : (
+          <>
+            {orden.filter(i=>(q.correctas||[]).includes(i) || mia?.elegidas?.includes(i)).map(i=><div key={i} style={caja(i, (q.correctas||[]).includes(i) ? "ok" : "ko")}>{(q.correctas||[]).includes(i)?"✓ ":"✗ "}{opciones[i]}</div>)}
+            {mia && <div style={{ fontSize:14, fontWeight:700, color:mia.acierto?C.green:C.red, margin:"2px 0 6px" }}>{mia.acierto ? `¡Correcto!${miTiempo!=null?` · ${fmtSegundos(miTiempo)}`:""}${miPos?` · puesto ${miPos}`:""}` : "No acertaste esta vez"}</div>}
+            {!mia && <div style={{ fontSize:13, color:C.textMuted, marginBottom:6 }}>No respondiste esta cápsula</div>}
+            {q.explicacion && <div style={{ fontSize:13, color:C.textSub, lineHeight:1.45, marginBottom:10 }}>{q.explicacion}</div>}
+            <div style={{ fontSize:11, letterSpacing:"0.14em", textTransform:"uppercase", color:C.gold, fontWeight:700, margin:"12px 0 4px" }}>{abierta ? "Top de hoy" : "Top"}</div>
+            {top.length===0 && <div style={{ fontSize:13, color:C.textMuted }}>Nadie acertó</div>}
+            {top.slice(0,5).map((r,i)=>(
+              <div key={r.id} style={{ display:"flex", alignItems:"center", gap:10, padding:"7px 8px", borderRadius:8, background:r.usuario_id===uid?C.surfaceHover:"transparent", fontSize:13.5, color:C.text }}>
+                <span style={{ width:22, fontFamily:font.mono, fontWeight:700, color:C.gold }}>{i===0?"🏆":i+1}</span>
+                <span style={{ flex:1, fontWeight:r.usuario_id===uid?700:500 }}>{r.usuario_id===uid ? "Tú" : (r.usuario_nombre||"—")}</span>
+                <span style={{ fontFamily:font.mono, fontSize:12, color:C.textMuted }}>{fmtSegundos(r.ms)}</span>
+              </div>
+            ))}
+            {miPos>5 && <div style={{ fontSize:12.5, color:C.textMuted, padding:"4px 8px" }}>Tú: puesto {miPos} · {fmtSegundos(miTiempo)}</div>}
+            <div style={{ fontSize:12, color:C.textMuted, marginTop:8 }}>{av.respondieron} respondieron · {top.length} acertaron</div>
+          </>
+        )}
+      </div>
+    </div>, document.body);
+}
+
+// Burbuja flotante (solo el día que hay cápsula): "?" con pulso mientras no se responde.
+function CapsulaBurbuja({ estado, onClick, isMobile, bottom }) {
+  return (
+    <button onClick={onClick} aria-label="Cápsula de hoy" className={estado==="pendiente"?"ozen-capsula-pulso":undefined} style={{ position:"fixed", right:isMobile?14:22, bottom:bottom!=null?bottom:(isMobile?"calc(98px + env(safe-area-inset-bottom, 0px))":24), zIndex:55, width:isMobile?48:52, height:isMobile?48:52, borderRadius:"50%", border:"none", cursor:"pointer", background:estado==="pendiente"?C.goldDark:"#fff", color:estado==="pendiente"?C.tinta:C.goldDark, boxShadow:"0 12px 26px -12px rgba(26,59,82,0.7)", display:"grid", placeItems:"center", fontFamily:font.body, fontSize:estado==="pendiente"?22:19, fontWeight:700, outline:estado==="pendiente"?"none":`1.5px solid ${C.border}` }}>
+      <style>{`@keyframes ozenCapsulaPulso{0%{box-shadow:0 0 0 0 rgba(38,93,127,.45),0 12px 26px -12px rgba(26,59,82,.7)}70%{box-shadow:0 0 0 12px rgba(38,93,127,0),0 12px 26px -12px rgba(26,59,82,.7)}100%{box-shadow:0 0 0 0 rgba(38,93,127,0),0 12px 26px -12px rgba(26,59,82,.7)}}
+        .ozen-capsula-pulso{animation:ozenCapsulaPulso 2.4s ease-out infinite}`}</style>
+      {estado==="pendiente" ? "?" : estado==="revelada" ? "🏆" : <Icon n="check" s={20} sw={2.4}/>}
+      {estado==="pendiente" && <span style={{ position:"absolute", top:3, right:3, width:11, height:11, borderRadius:"50%", background:C.red, border:"2px solid #fff" }}/>}
+    </button>
+  );
+}
+
+// Escuela OZEN › Cápsulas: programar (con las preguntas más falladas de sugerencia) e historial.
+function CapsulasAdminScreen({ user, users, cursos, lecciones, preguntas, intentos, capsulas, setCapsulas, aperturas, respuestas, asignaciones, isMobile }) {
+  const fechasUsadas = new Set((capsulas||[]).map(c=>c.fecha));
+  const primeraLibre = (()=>{ const d = new Date(todayStr+"T12:00:00"); for(let i=0;i<60;i++){ const f=fmt(d); if(!fechasUsadas.has(f)) return f; d.setDate(d.getDate()+1); } return todayStr; })();
+  const [fecha, setFecha] = useState(primeraLibre);
+  const [busca, setBusca] = useState("");
+  const [sel, setSel] = useState(null);
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState("");
+  const [abierta, setAbierta] = useState(null);
+  const visibles = new Set(cursosVisibles(cursos, lecciones, preguntas).map(c=>c.id));
+  const stats = useMemo(()=>{
+    const ult = {}; (intentos||[]).forEach(i=>{ const k=`${i.usuario_id}|${i.curso_id}|${i.leccion_id||"f"}`; if(!ult[k] || (i.created_at||"")>(ult[k].created_at||"")) ult[k]=i; });
+    const s = {}; Object.values(ult).forEach(i=>(Array.isArray(i.respuestas)?i.respuestas:[]).forEach(r=>{ if(!r.pregunta_id) return; const x=s[r.pregunta_id]=s[r.pregunta_id]||{ t:0, ok:0 }; x.t++; if(r.acierto) x.ok++; }));
+    return s;
+  }, [intentos]);
+  const usadas = new Set((capsulas||[]).map(c=>c.pregunta_id).filter(Boolean));
+  const pct = (id) => stats[id] ? Math.round(stats[id].ok*100/stats[id].t) : null;
+  const candidatas = (preguntas||[]).filter(p=>visibles.has(p.curso_id) && Array.isArray(p.opciones) && p.opciones.length>1)
+    .filter(p=>!busca.trim() || normalizarNombre(p.enunciado).includes(normalizarNombre(busca)))
+    .map(p=>({ p, pct:pct(p.id) })).sort((a,b)=>(a.pct??101)-(b.pct??101)).slice(0, busca.trim()?40:8);
+  const nombreCurso = (p) => [(cursos||[]).find(c=>c.id===p.curso_id)?.titulo, (lecciones||[]).find(l=>l.id===p.leccion_id)?.titulo].filter(Boolean).join(" · ");
+  const programar = async () => {
+    if(!sel || !fecha || guardando) return;
+    if(fechasUsadas.has(fecha)){ setError("Ya hay una cápsula ese día"); return; }
+    if(fecha < todayStr){ setError("Elige hoy o un día futuro"); return; }
+    setGuardando(true); setError("");
+    const { data, error:err } = await supabase.from("capsulas").insert({ fecha, pregunta_id:sel.id, pregunta:capsulaCopiaPregunta(sel, cursos, lecciones), creada_por:user.name }).select().single();
+    setGuardando(false);
+    if(err || !data){ setError("No se pudo programar"); return; }
+    setCapsulas(prev=>[...prev, data]); setSel(null); setBusca("");
+  };
+  const borrar = async (c) => {
+    if(!window.confirm(`¿Borrar la cápsula del ${fmtDiaCapsula(c.fecha)}?`)) return;
+    const { error:err } = await supabase.from("capsulas").delete().eq("id", c.id);
+    if(!err) setCapsulas(prev=>prev.filter(x=>x.id!==c.id));
+  };
+  const lista = [...(capsulas||[])].sort((a,b)=>b.fecha.localeCompare(a.fecha));
+  const nombrePorId = (id) => (users||[]).find(u=>String(u.id)===id)?.name;
+  return (
+    <div>
+      <PageHeader title="Cápsulas" subtitle="Una pregunta de repaso por día"/>
+      <div style={{ display:"grid", gridTemplateColumns:isMobile?"1fr":"minmax(300px,1fr) minmax(300px,1fr)", gap:14, alignItems:"start" }}>
+        <Card p="16px 18px">
+          <div style={{ fontFamily:font.body, fontSize:15, fontWeight:700, color:C.text, marginBottom:10 }}>Nueva cápsula</div>
+          <Field label="Día" type="date" value={fecha} onChange={setFecha}/>
+          <Field label="Pregunta" value={busca} onChange={setBusca} placeholder="Buscar en los cursos"/>
+          <div style={{ display:"flex", flexDirection:"column", gap:6, marginTop:-6, marginBottom:12 }}>
+            {candidatas.map(({ p, pct:pc })=>{ const on = sel?.id===p.id; return (
+              <div key={p.id} onClick={()=>setSel(on?null:p)} style={{ display:"flex", gap:10, alignItems:"flex-start", padding:"9px 11px", borderRadius:10, cursor:"pointer", border:`1px solid ${on?C.goldDark:C.border}`, background:on?C.surfaceHover:"#fff", fontFamily:font.body }}>
+                <span style={{ fontFamily:font.mono, fontSize:12, fontWeight:700, minWidth:38, color:pc==null?C.textMuted:pc<50?C.red:pc<75?C.amber:C.green }}>{pc==null?"—":`${pc}%`}</span>
+                <div style={{ flex:1, minWidth:0 }}>
+                  <div style={{ fontSize:13, color:C.text, fontWeight:on?700:500, lineHeight:1.3 }}>{p.enunciado}</div>
+                  <div style={{ fontSize:11.5, color:C.textMuted, marginTop:2 }}>{nombreCurso(p)}{usadas.has(p.id)?" · ya usada":""}</div>
+                </div>
+              </div>
+            ); })}
+            {candidatas.length===0 && <div style={{ fontFamily:font.body, fontSize:13, color:C.textMuted }}>Sin resultados</div>}
+          </div>
+          <Btn full onClick={programar} disabled={!sel||!fecha||guardando}>{guardando?"Guardando...":"Programar"}</Btn>
+          {error && <div style={{ fontFamily:font.body, fontSize:13, color:C.red, marginTop:8 }}>{error}</div>}
+        </Card>
+        <Card p="10px 16px">
+          {lista.length===0 && <VacioCapacitacion>Todavía no hay cápsulas.</VacioCapacitacion>}
+          {lista.map((c,i)=>{
+            const av = capsulaAvance(c, users, asignaciones, respuestas), top = capsulaTop(c, respuestas, aperturas), resps = capsulaTiempos(c, respuestas, aperturas);
+            const futura = c.fecha>todayStr, hoy = c.fecha===todayStr, on = abierta===c.id;
+            return (
+              <div key={c.id} style={{ borderTop:i?`1px solid ${C.border}`:"none", padding:"10px 0" }}>
+                <div onClick={()=>setAbierta(on?null:c.id)} style={{ display:"flex", justifyContent:"space-between", gap:10, alignItems:"center", cursor:"pointer", fontFamily:font.body }}>
+                  <div style={{ minWidth:0 }}>
+                    <div style={{ fontSize:13.5, fontWeight:700, color:C.text, textTransform:"capitalize" }}>{fmtDiaCapsula(c.fecha)}</div>
+                    <div style={{ fontSize:12.5, color:C.textMuted, marginTop:2, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:on?"normal":"nowrap" }}>{c.pregunta?.enunciado}</div>
+                  </div>
+                  {futura ? <Badge sm color={C.textMuted}>Programada</Badge> : hoy ? <Badge sm color={C.gold}>Hoy · {av.n}/{av.total}</Badge> : top[0] ? <Badge sm color={C.green}>🏆 {top[0].usuario_nombre}</Badge> : <Badge sm color={C.textMuted}>Sin ganador</Badge>}
+                </div>
+                {on && (
+                  <div style={{ marginTop:8, fontFamily:font.body }}>
+                    {resps.length===0 ? <div style={{ fontSize:13, color:C.textMuted }}>Sin respuestas</div> :
+                      [...resps].sort((a,b)=>(b.acierto-a.acierto) || (a.ms??1e13)-(b.ms??1e13)).map(r=>(
+                        <div key={r.id} style={{ display:"flex", gap:10, alignItems:"center", padding:"5px 0", fontSize:13 }}>
+                          <span style={{ color:r.acierto?C.green:C.red, fontWeight:700, width:14 }}>{r.acierto?"✓":"✗"}</span>
+                          <span style={{ flex:1, color:C.text }}>{nombrePorId(r.usuario_id)||r.usuario_nombre}</span>
+                          <span style={{ fontFamily:font.mono, fontSize:12, color:C.textMuted }}>{fmtSegundos(r.ms)}</span>
+                        </div>
+                      ))}
+                    {(futura || (hoy && resps.length===0)) && puedeEditarCapacitacion(user) && <div style={{ marginTop:6 }}><Btn sm variant="danger" onClick={()=>borrar(c)}>Borrar</Btn></div>}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </Card>
+      </div>
+    </div>
+  );
+}
+
 function CapacitacionProgresoScreen({ users, cursos, lecciones, preguntas, vistas, intentos, isMobile }) {
   const [vista, setVista] = useState("resumen");
   const lista = cursosVisibles(cursos, lecciones, preguntas);
@@ -18061,6 +18319,7 @@ export default function App() {
   const [ventasAjustes,setVentasAjustes]=useState([]);
   const [turnosGlobales,setTurnosGlobales]=useState([]),[turnosAsignaciones,setTurnosAsignaciones]=useState([]),[turnosHorarios,setTurnosHorarios]=useState([]);
   const [capCursos,setCapCursos]=useState([]),[capLecciones,setCapLecciones]=useState([]),[capPreguntas,setCapPreguntas]=useState([]),[capVistas,setCapVistas]=useState([]),[capIntentos,setCapIntentos]=useState([]);
+  const [capsulas,setCapsulas]=useState([]),[capsulaAperturas,setCapsulaAperturas]=useState([]),[capsulaRespuestas,setCapsulaRespuestas]=useState([]),[capsulaAbierta,setCapsulaAbierta]=useState(null);
   // Operaciones: a propósito NO se carga en loadAll — ver cargarOperaciones más abajo.
   const [opExternas,setOpExternas]=useState([]),[opConfig,setOpConfig]=useState([]),[opEstado,setOpEstado]=useState("sin_cargar"),[opTodoCargado,setOpTodoCargado]=useState(false);
   const [opInternas,setOpInternas]=useState([]);
@@ -18240,6 +18499,10 @@ export default function App() {
     capacitacion_preguntas:{ consulta:()=>supabase.from("capacitacion_preguntas").select("*"), poner:setCapPreguntas },
     capacitacion_lecciones_vistas:{ consulta:()=>traerTodo("capacitacion_lecciones_vistas"), poner:setCapVistas },
     capacitacion_intentos:{ consulta:()=>traerTodo("capacitacion_intentos",[["created_at",true]]), poner:setCapIntentos },
+    // Cápsulas (Escuela OZEN). Si las tablas aún no existen, se dejan vacías y no pasa nada.
+    capsulas:{ consulta:()=>supabase.from("capsulas").select("*"), poner:setCapsulas },
+    capsula_aperturas:{ consulta:()=>traerTodo("capsula_aperturas"), poner:setCapsulaAperturas },
+    capsula_respuestas:{ consulta:()=>traerTodo("capsula_respuestas"), poner:setCapsulaRespuestas },
     // Permisos (Fase 3): tablas chiquitas. Si aún no existen o fallan, puede() sigue con el código.
     permisos_roles:{ consulta:()=>supabase.from("permisos_roles").select("permiso,rol,condicion"), poner:(d)=>{ permPonerRoles(d); setPermTick(t=>t+1); } },
     permisos_excepciones:{ consulta:()=>supabase.from("permisos_excepciones").select("usuario_id,permiso,tipo,condicion"), poner:(d)=>{ permPonerExcepciones(d); setPermTick(t=>t+1); } },
@@ -18557,6 +18820,7 @@ export default function App() {
         if(tab==="mis_cursos" && tomaCapacitaciones(user)) return <CapacitacionMisCursosScreen {...propsCapacitacion}/>;
         if(tab==="progreso" && puede(user, "escuela.progreso")) return <CapacitacionProgresoScreen users={users} {...propsCapacitacion}/>;
         if(tab==="cursos_admin" && puedeEditarCapacitacion(user)) return <CapacitacionAdminScreen {...propsCapacitacion}/>;
+        if(tab==="capsulas" && puedeEditarCapacitacion(user)) return <CapsulasAdminScreen user={user} users={users} cursos={capCursos} lecciones={capLecciones} preguntas={capPreguntas} intentos={capIntentos} capsulas={capsulas} setCapsulas={setCapsulas} aperturas={capsulaAperturas} respuestas={capsulaRespuestas} asignaciones={turnosAsignaciones} isMobile={isMobile}/>;
       } else {
         // Asistencia (22 nov 2026): Turnos lleva arriba el selector Malla · Informes · Mi Historial
         // (como Métricas en Ventas); Registros es su propia pestaña.
@@ -18752,13 +19016,34 @@ export default function App() {
   const irAFlexipagoDesdeAviso = (v) => { setRegistrarAbierto(false); if(!esCuentaTienda(user)) setArea("ventas"); setListaPedido({ tienda:v.tienda_id, busqueda:v.cliente_documento||v.cliente_nombre||v.numero_factura||"", soloFlex:true, abrir:`v-${v.id}`, t:Date.now() }); setTab("lista"); };
   // Una sola campana para todo (Ventas + Operaciones), igual en todas las áreas.
   const verOperCampana = !!user && puedeOper(user, "operaciones.ver");
+  // Cápsulas (Escuela OZEN): la de hoy, la burbuja, su ventana y lo que va a la campana.
+  const capDatos = { users, asignaciones:turnosAsignaciones, respuestas:capsulaRespuestas, aperturas:capsulaAperturas, records };
+  const capHoy = capsulaPuedeResponder(user) ? (capsulas||[]).find(c=>c.fecha===todayStr) || null : null;
+  const capMiaHoy = capHoy ? capsulaRespuestas.find(r=>r.capsula_id===capHoy.id && r.usuario_id===String(user.id)) : null;
+  const capsulaCtxVal = { pendienteHoy: !!capHoy && !capMiaHoy, abrirHoy:(alResponder)=>{ if(capHoy) setCapsulaAbierta({ id:capHoy.id, alResponder }); }, alSalir:()=>{ if(capHoy) setTimeout(()=>setCapsulaAbierta({ id:capHoy.id }), 600); } };
+  const capsulaAbiertaObj = !!user && capsulaAbierta && (capsulas||[]).find(c=>c.id===capsulaAbierta.id);
+  const capsulaVentana = capsulaAbiertaObj && <CapsulaPanel key={capsulaAbiertaObj.id} cap={capsulaAbiertaObj} user={user} datos={capDatos} setAperturas={setCapsulaAperturas} setRespuestas={setCapsulaRespuestas} isMobile={isMobile} onCerrar={()=>setCapsulaAbierta(null)}
+    alResponder={capsulaAbierta.alResponder ? ()=>{ const seguir = capsulaAbierta.alResponder; setCapsulaAbierta(null); seguir(); } : null}/>;
+  const capsulaBurbuja = capHoy && <CapsulaBurbuja estado={!capMiaHoy ? "pendiente" : capsulaRevelada(capHoy, user, capDatos) ? "revelada" : "respondida"} isMobile={isMobile} bottom={isMobile ? altoAbajo+12 : undefined} onClick={()=>setCapsulaAbierta({ id:capHoy.id })}/>;
+  const capHace7 = (()=>{ const d = new Date(todayStr+"T12:00:00"); d.setDate(d.getDate()-7); return fmt(d); })();
+  const capsulaGrupos = !capsulaPuedeResponder(user) ? [] : [{ titulo:"Cápsulas", items:(capsulas||[]).filter(c=>c.fecha<=todayStr && c.fecha>=capHace7).sort((a,b)=>b.fecha.localeCompare(a.fecha)).map(c=>{
+    const mia = capsulaRespuestas.find(r=>r.capsula_id===c.id && r.usuario_id===String(user.id));
+    const rev = mia ? capsulaRevelada(c, user, capDatos) : c.fecha<todayStr;
+    const top = rev ? capsulaTop(c, capsulaRespuestas, capsulaAperturas) : [];
+    const pos = mia?.acierto ? top.findIndex(r=>r.usuario_id===String(user.id))+1 : 0;
+    const hoy = c.fecha===todayStr;
+    return { key:`cap-${c.id}`, titulo: hoy ? "Cápsula de hoy" : `Cápsula · ${fmtDiaCapsula(c.fecha)}`,
+      sub: !mia ? (hoy ? "Sin responder" : "No respondiste") : !rev ? "Respuesta guardada" : mia.acierto ? `Acertaste${pos?` · puesto ${pos}`:""}` : "No acertaste",
+      badge: hoy && !mia ? { color:C.gold, label:"Responder" } : (rev && top[0] ? { color:C.green, label:`🏆 ${(top[0].usuario_nombre||"").split(" ")[0]}` } : null),
+      urgente:false, onClick:()=>setCapsulaAbierta({ id:c.id }) };
+  }) }];
   const campanaBarra = !!user && (
     <FlexiAvisosContext.Provider value={flexiAvisosCtx}>
       <CampanaGeneral user={user} stores={stores} tiendaIds={esCuentaTienda(user) ? [user.tienda_id] : tiendasVenta(stores).map(t=>t.id)} ventas={ventas} ventasItems={ventasItems} ventasAbonos={ventasAbonos}
         verFlex={puede(user, "ventas.lista.ver")}
         ops={verOperCampana ? (opEstado==="listo" ? opExternas : opCampana) : []}
         sols={verOperCampana && !esCuentaTienda(user) ? (opEstado==="listo" ? opInternas : opCampanaInt) : []}
-        onIrAOrden={irAOrdenDesdeAviso} onIrAFlexipago={irAFlexipagoDesdeAviso}/>
+        onIrAOrden={irAOrdenDesdeAviso} onIrAFlexipago={irAFlexipagoDesdeAviso} extraGrupos={capsulaGrupos}/>
     </FlexiAvisosContext.Provider>
   );
   // Ventana de Registrar venta como "nube" que sale del + (22 nov 2026). El dibujo de la nube es
@@ -18802,7 +19087,7 @@ export default function App() {
   const panel = <FlexiAvisosContext.Provider value={flexiAvisosCtx}><div key={`${area}-${tab}`} className={esCambioModulo?"ozen-pane-anim-modulo":"ozen-pane-anim-tab"}>{renderScreen()}</div></FlexiAvisosContext.Provider>;
 
   if(isMobile) return (
-    <ReadOnlyContext.Provider value={soloLectura}>
+    <ReadOnlyContext.Provider value={soloLectura}><CapsulaCtx.Provider value={capsulaCtxVal}>
       <div style={{display:"flex",flexDirection:"column",height:"100vh",background:C.dark,overflow:"hidden",fontFamily:font.body,position:"relative"}}>
         {globalAnimStyles}
         <ConfirmacionGlobal/>
@@ -18823,12 +19108,14 @@ export default function App() {
         {modalJuntaNueva}
         {modalOpMas}
         {bannerActualizacion}
+        {capsulaBurbuja}
+        {capsulaVentana}
       </div>
-    </ReadOnlyContext.Provider>
+    </CapsulaCtx.Provider></ReadOnlyContext.Provider>
   );
 
   return (
-    <ReadOnlyContext.Provider value={soloLectura}>
+    <ReadOnlyContext.Provider value={soloLectura}><CapsulaCtx.Provider value={capsulaCtxVal}>
       <div style={{display:"flex",flexDirection:"column",height:"100vh",background:C.dark,fontFamily:font.body,overflow:"hidden",position:"relative"}}>
         {globalAnimStyles}
         <ConfirmacionGlobal/>
@@ -18849,7 +19136,9 @@ export default function App() {
         {modalJuntaNueva}
         {modalOpMas}
         {bannerActualizacion}
+        {capsulaBurbuja}
+        {capsulaVentana}
       </div>
-    </ReadOnlyContext.Provider>
+    </CapsulaCtx.Provider></ReadOnlyContext.Provider>
   );
 }
