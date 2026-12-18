@@ -14870,14 +14870,29 @@ function CapsulaPanel({ cap, user, datos, setAperturas, setRespuestas, onCerrar,
     </div>, document.body);
 }
 
-// Burbuja flotante (solo el día que hay cápsula): "?" con pulso mientras no se responde.
+// Burbuja flotante (solo el día que hay cápsula), 18 dic 2026, diseño elegido por Santiago: el
+// cerebro (🧠) sobre un círculo amarillo con una chispa que titila, pastilla verde agua con la
+// palabra "Cápsula", y un tambaleo cada tanto mientras no se responde. Respondida: "Lista ✓";
+// con resultado: "🏆 Top". Con "reducir movimiento" queda quieta.
 function CapsulaBurbuja({ estado, onClick, isMobile, bottom }) {
+  const pendiente = estado==="pendiente";
+  const texto = pendiente ? "Cápsula" : estado==="revelada" ? "🏆 Top" : "Lista ✓";
   return (
-    <button onClick={onClick} aria-label="Cápsula de hoy" className={estado==="pendiente"?"ozen-capsula-pulso":undefined} style={{ position:"fixed", right:isMobile?14:22, bottom:bottom!=null?bottom:(isMobile?"calc(98px + env(safe-area-inset-bottom, 0px))":24), zIndex:55, width:isMobile?48:52, height:isMobile?48:52, borderRadius:"50%", border:"none", cursor:"pointer", background:estado==="pendiente"?C.goldDark:"#fff", color:estado==="pendiente"?C.tinta:C.goldDark, boxShadow:"0 12px 26px -12px rgba(26,59,82,0.7)", display:"grid", placeItems:"center", fontFamily:font.body, fontSize:estado==="pendiente"?22:19, fontWeight:700, outline:estado==="pendiente"?"none":`1.5px solid ${C.border}` }}>
-      <style>{`@keyframes ozenCapsulaPulso{0%{box-shadow:0 0 0 0 rgba(38,93,127,.45),0 12px 26px -12px rgba(26,59,82,.7)}70%{box-shadow:0 0 0 12px rgba(38,93,127,0),0 12px 26px -12px rgba(26,59,82,.7)}100%{box-shadow:0 0 0 0 rgba(38,93,127,0),0 12px 26px -12px rgba(26,59,82,.7)}}
-        .ozen-capsula-pulso{animation:ozenCapsulaPulso 2.4s ease-out infinite}`}</style>
-      {estado==="pendiente" ? "?" : estado==="revelada" ? "🏆" : <Icon n="check" s={20} sw={2.4}/>}
-      {estado==="pendiente" && <span style={{ position:"absolute", top:3, right:3, width:11, height:11, borderRadius:"50%", background:C.red, border:"2px solid #fff" }}/>}
+    <button onClick={onClick} aria-label="Cápsula de hoy" className={pendiente?"ozen-capsula-tambalea":undefined} style={{ position:"fixed", right:isMobile?14:22, bottom:bottom!=null?bottom:(isMobile?"calc(98px + env(safe-area-inset-bottom, 0px))":24), zIndex:55,
+      display:"flex", alignItems:"center", gap:8, padding:"5px 14px 5px 5px", borderRadius:99, border:"none", cursor:"pointer",
+      background:"linear-gradient(135deg,#1DB989,#13A0A6)", color:"#fff", fontFamily:font.body, fontSize:13.5, fontWeight:700, letterSpacing:"0.01em",
+      boxShadow:"0 12px 26px -10px rgba(19,160,166,0.75)", opacity:pendiente?1:0.92 }}>
+      <style>{`@keyframes ozenCapsulaTambalea{0%,70%,100%{transform:rotate(0)}74%{transform:rotate(-7deg)}78%{transform:rotate(6deg)}82%{transform:rotate(-5deg)}86%{transform:rotate(3deg)}90%{transform:rotate(0)}}
+        @keyframes ozenCapsulaChispa{0%,100%{opacity:.25;transform:scale(.7)}50%{opacity:1;transform:scale(1.2)}}
+        .ozen-capsula-tambalea{animation:ozenCapsulaTambalea 3.2s ease-in-out infinite;transform-origin:85% 50%}
+        .ozen-capsula-chispa{animation:ozenCapsulaChispa 1.6s ease-in-out infinite}
+        @media (prefers-reduced-motion: reduce){.ozen-capsula-tambalea,.ozen-capsula-chispa{animation:none !important}}`}</style>
+      <span style={{ position:"relative", width:isMobile?34:36, height:isMobile?34:36, borderRadius:"50%", background:"#FFE066", display:"grid", placeItems:"center", fontSize:isMobile?18:19, flexShrink:0 }}>
+        🧠
+        <span className={pendiente?"ozen-capsula-chispa":undefined} style={{ position:"absolute", top:-8, right:-6, color:"#FFE066", fontSize:12, lineHeight:1, textShadow:"0 0 4px rgba(0,0,0,0.15)" }}>✦</span>
+      </span>
+      <span style={{ whiteSpace:"nowrap" }}>{texto}</span>
+      {pendiente && <span style={{ position:"absolute", top:-3, left:30, width:12, height:12, borderRadius:"50%", background:C.red, border:"2px solid #fff" }}/>}
     </button>
   );
 }
