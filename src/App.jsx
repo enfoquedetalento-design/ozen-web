@@ -14773,7 +14773,9 @@ const capsulaCopiaPregunta = (p, cursos, lecciones) => ({
   curso:(cursos||[]).find(c=>c.id===p.curso_id)?.titulo||null, leccion:(lecciones||[]).find(l=>l.id===p.leccion_id)?.titulo||null,
 });
 
-// Ventana de la cápsula: pregunta → respuesta guardada → (cuando se revela) correcta, explicación y top.
+// Ventana "Cápsula de pregunta" (rediseño 18 dic 2026): encabezado verde agua con el cerebro y la
+// chispa, cronómetro, opciones con letra, "¡Respuesta guardada!" con el avance del equipo, y al
+// revelarse la correcta, la explicación y el top con medallas.
 function CapsulaPanel({ cap, user, datos, setAperturas, setRespuestas, onCerrar, alResponder, isMobile }) {
   const q = cap.pregunta || {};
   const opciones = Array.isArray(q.opciones) ? q.opciones : [];
@@ -14818,60 +14820,109 @@ function CapsulaPanel({ cap, user, datos, setAperturas, setRespuestas, onCerrar,
   const top = capsulaTop(cap, datos.respuestas, datos.aperturas);
   const miPos = mia?.acierto ? top.findIndex(r=>r.usuario_id===uid)+1 : 0;
   const miTiempo = mia ? capsulaTiempos(cap, [mia], datos.aperturas)[0]?.ms : null;
-  const caja = (i, estado) => {
-    const col = estado==="ok" ? C.green : estado==="ko" ? C.red : null;
-    return { display:"block", width:"100%", textAlign:"left", fontFamily:font.body, fontSize:14, padding:"11px 13px", borderRadius:12, marginBottom:7, cursor:mia||!abierta?"default":"pointer",
-      border:`1px solid ${col || (elegidas.includes(i) ? C.gold : C.border)}`, background: col ? `${col}1A` : elegidas.includes(i) ? C.surfaceHover : "#fff", color: col || C.text, fontWeight: col?700:500 };
+  // Cronómetro visible mientras se responde (el tiempo que cuenta para el top sale del servidor).
+  const [t0] = useState(()=>Date.now());
+  const [ahora, setAhora] = useState(()=>Date.now());
+  const corriendo = !mia && abierta;
+  useEffect(()=>{ if(!corriendo) return; const id = setInterval(()=>setAhora(Date.now()), 250); return ()=>clearInterval(id); }, [corriendo]);
+  const seg = Math.max(0, Math.floor((ahora - t0)/1000));
+  const VERDE = "#13A0A6", VERDE_SUAVE = "rgba(19,160,166,0.10)";
+  const letra = (k) => String.fromCharCode(65+k);
+  const opcion = (i, k, estado) => {
+    const col = estado==="ok" ? C.green : estado==="ko" ? C.red : null, on = elegidas.includes(i);
+    const puedeTocar = !mia && abierta && !guardando;
+    return (
+      <button key={i} disabled={!puedeTocar} onClick={puedeTocar ? ()=>{ if(multiple) setElegidas(s=>s.includes(i)?s.filter(x=>x!==i):[...s,i]); else { setElegidas([i]); enviar([i]); } } : undefined}
+        className={puedeTocar?"ozen-capsula-opcion":undefined}
+        style={{ display:"flex", alignItems:"center", gap:12, width:"100%", textAlign:"left", fontFamily:font.body, fontSize:14.5, padding:"11px 12px", borderRadius:14, marginBottom:8, cursor:puedeTocar?"pointer":"default",
+          border:`1.5px solid ${col || (on ? VERDE : C.border)}`, background: col ? `${col}14` : on ? VERDE_SUAVE : "#fff", color: col || C.text, fontWeight: col||on ? 700 : 500, transition:"all .15s ease" }}>
+        <span style={{ width:30, height:30, borderRadius:"50%", flexShrink:0, display:"grid", placeItems:"center", fontSize:13, fontWeight:800,
+          background: col || (on ? VERDE : VERDE_SUAVE), color: col || on ? "#fff" : VERDE }}>{estado==="ok" ? "✓" : estado==="ko" ? "✗" : letra(k)}</span>
+        <span style={{ flex:1, lineHeight:1.3 }}>{opciones[i]}</span>
+      </button>
+    );
   };
+  const medalla = (i) => i===0 ? "🥇" : i===1 ? "🥈" : i===2 ? "🥉" : String(i+1);
+  const pctEquipo = av.total ? Math.min(100, Math.round(av.n*100/av.total)) : 0;
   return createPortal(
-    <div style={{ position:"fixed", inset:0, zIndex:1300, background:"rgba(26,59,82,0.32)", display:"flex", alignItems:isMobile?"flex-end":"center", justifyContent:"center" }} onClick={onCerrar}>
-      <div onClick={e=>e.stopPropagation()} className="ozen-pane-anim-modulo" style={{ width:"100%", maxWidth:isMobile?"100%":440, maxHeight:"88vh", overflowY:"auto", background:"#fff", borderRadius:isMobile?"22px 22px 0 0":20, padding:isMobile?"18px 16px calc(20px + env(safe-area-inset-bottom, 0px))":"20px 22px 22px", boxShadow:"0 -20px 50px -24px rgba(26,59,82,0.55)", fontFamily:font.body, boxSizing:"border-box" }}>
-        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", gap:10 }}>
-          <div style={{ fontSize:11, letterSpacing:"0.14em", textTransform:"uppercase", color:C.gold, fontWeight:700 }}>Cápsula · {fmtDiaCapsula(cap.fecha)}</div>
-          <button onClick={onCerrar} aria-label="Cerrar" style={{ border:"none", background:"transparent", cursor:"pointer", color:C.textMuted, padding:4 }}><Icon n="x" s={18}/></button>
+    <div style={{ position:"fixed", inset:0, zIndex:1300, background:"rgba(26,59,82,0.38)", display:"flex", alignItems:isMobile?"flex-end":"center", justifyContent:"center" }} onClick={onCerrar}>
+      <style>{`@keyframes ozenCapsulaChispaP{0%,100%{opacity:.3;transform:scale(.7) rotate(0)}50%{opacity:1;transform:scale(1.25) rotate(20deg)}}
+        @keyframes ozenCapsulaEntra{from{opacity:0;transform:translateY(24px) scale(.97)}to{opacity:1;transform:none}}
+        .ozen-capsula-opcion:hover{border-color:${VERDE} !important;background:${VERDE_SUAVE} !important;transform:translateY(-1px)}
+        @media (prefers-reduced-motion: reduce){.ozen-capsula-anim{animation:none !important}}`}</style>
+      <div onClick={e=>e.stopPropagation()} className="ozen-capsula-anim" style={{ width:"100%", maxWidth:isMobile?"100%":460, maxHeight:"90vh", overflowY:"auto", background:"#fff", borderRadius:isMobile?"24px 24px 0 0":24, boxShadow:"0 -24px 60px -24px rgba(26,59,82,0.6)", fontFamily:font.body, boxSizing:"border-box", animation:"ozenCapsulaEntra .35s cubic-bezier(.34,1.4,.64,1) both" }}>
+        <div style={{ position:"relative", background:"linear-gradient(135deg,#1DB989,#13A0A6)", color:"#fff", padding:isMobile?"18px 16px 20px":"20px 22px 22px", overflow:"hidden" }}>
+          <span aria-hidden="true" style={{ position:"absolute", right:-40, top:-50, width:170, height:170, borderRadius:"50%", background:"rgba(255,255,255,0.10)" }}/>
+          <span aria-hidden="true" style={{ position:"absolute", right:40, bottom:-60, width:110, height:110, borderRadius:"50%", background:"rgba(255,224,102,0.18)" }}/>
+          <button onClick={onCerrar} aria-label="Cerrar" style={{ position:"absolute", top:12, right:12, width:32, height:32, borderRadius:"50%", border:"none", background:"rgba(255,255,255,0.18)", color:"#fff", cursor:"pointer", display:"grid", placeItems:"center" }}><Icon n="x" s={16}/></button>
+          <div style={{ position:"relative", display:"flex", alignItems:"center", gap:12 }}>
+            <span style={{ position:"relative", width:48, height:48, borderRadius:"50%", background:"#FFE066", display:"grid", placeItems:"center", fontSize:25, flexShrink:0, boxShadow:"0 6px 14px -6px rgba(0,0,0,0.3)" }}>
+              🧠<span className="ozen-capsula-anim" style={{ position:"absolute", top:-10, right:-10, color:"#FFE066", fontSize:17, lineHeight:1, textShadow:"0 0 7px rgba(255,224,102,0.95)", animation:"ozenCapsulaChispaP 1.6s ease-in-out infinite" }}>✦</span>
+            </span>
+            <div style={{ minWidth:0 }}>
+              <div style={{ fontSize:isMobile?19:21, fontWeight:800, letterSpacing:"-0.01em", lineHeight:1.1 }}>Cápsula de pregunta</div>
+              <div style={{ fontSize:12.5, opacity:0.9, marginTop:4, textTransform:"capitalize" }}>{fmtDiaCapsula(cap.fecha)}{q.curso ? <span style={{ textTransform:"none" }}> · {q.curso}</span> : null}</div>
+            </div>
+          </div>
+          {corriendo && <div style={{ position:"relative", display:"inline-flex", alignItems:"center", gap:6, marginTop:12, background:"rgba(255,255,255,0.2)", borderRadius:99, padding:"4px 11px", fontFamily:font.mono, fontSize:12.5, fontWeight:700 }}>⏱ {Math.floor(seg/60)}:{String(seg%60).padStart(2,"0")}</div>}
         </div>
-        <div style={{ fontSize:16.5, fontWeight:700, color:C.text, margin:"8px 0 12px", lineHeight:1.3 }}>{q.enunciado}</div>
-        {q.imagen_url && <img src={q.imagen_url} alt="" style={{ width:"100%", maxHeight:220, objectFit:"contain", borderRadius:12, border:`1px solid ${C.border}`, marginBottom:10, background:C.surfaceAlt }}/>}
-        {!mia && abierta ? (
-          <>
-            {orden.map(i=>(
-              <button key={i} disabled={guardando} onClick={()=>{ if(multiple) setElegidas(s=>s.includes(i)?s.filter(x=>x!==i):[...s,i]); else { setElegidas([i]); enviar([i]); } }} style={caja(i)}>{opciones[i]}</button>
-            ))}
-            {multiple && <Btn full onClick={()=>enviar(elegidas)} disabled={guardando||!elegidas.length}>{guardando?"Guardando...":"Responder"}</Btn>}
-            {guardando && !multiple && <div style={{ fontSize:12.5, color:C.textMuted }}>Guardando...</div>}
-            {error && <div style={{ fontSize:13, color:C.red, marginTop:6 }}>{error}</div>}
-          </>
-        ) : !revelada ? (
-          <>
-            {orden.filter(i=>mia?.elegidas?.includes(i)).map(i=><div key={i} style={caja(i)}>{opciones[i]}</div>)}
-            <div style={{ fontSize:14, fontWeight:700, color:C.goldDark, marginTop:4 }}>✓ Respuesta guardada{miTiempo!=null?` · ${fmtSegundos(miTiempo)}`:""}</div>
-            <div style={{ fontSize:12.5, color:C.textMuted, marginTop:4 }}>{av.n} de {av.total} han respondido</div>
-          </>
-        ) : (
-          <>
-            {orden.filter(i=>(q.correctas||[]).includes(i) || mia?.elegidas?.includes(i)).map(i=><div key={i} style={caja(i, (q.correctas||[]).includes(i) ? "ok" : "ko")}>{(q.correctas||[]).includes(i)?"✓ ":"✗ "}{opciones[i]}</div>)}
-            {mia && <div style={{ fontSize:14, fontWeight:700, color:mia.acierto?C.green:C.red, margin:"2px 0 6px" }}>{mia.acierto ? `¡Correcto!${miTiempo!=null?` · ${fmtSegundos(miTiempo)}`:""}${miPos?` · puesto ${miPos}`:""}` : "No acertaste esta vez"}</div>}
-            {!mia && <div style={{ fontSize:13, color:C.textMuted, marginBottom:6 }}>No respondiste esta cápsula</div>}
-            {q.explicacion && <div style={{ fontSize:13, color:C.textSub, lineHeight:1.45, marginBottom:10 }}>{q.explicacion}</div>}
-            <div style={{ fontSize:11, letterSpacing:"0.14em", textTransform:"uppercase", color:C.gold, fontWeight:700, margin:"12px 0 4px" }}>{abierta ? "Top de hoy" : "Top"}</div>
-            {top.length===0 && <div style={{ fontSize:13, color:C.textMuted }}>Nadie acertó</div>}
-            {top.slice(0,5).map((r,i)=>(
-              <div key={r.id} style={{ display:"flex", alignItems:"center", gap:10, padding:"7px 8px", borderRadius:8, background:r.usuario_id===uid?C.surfaceHover:"transparent", fontSize:13.5, color:C.text }}>
-                <span style={{ width:22, fontFamily:font.mono, fontWeight:700, color:C.gold }}>{i===0?"🏆":i+1}</span>
-                <span style={{ flex:1, fontWeight:r.usuario_id===uid?700:500 }}>{r.usuario_id===uid ? "Tú" : (r.usuario_nombre||"—")}</span>
-                <span style={{ fontFamily:font.mono, fontSize:12, color:C.textMuted }}>{fmtSegundos(r.ms)}</span>
+        <div style={{ padding:isMobile?"16px 16px calc(20px + env(safe-area-inset-bottom, 0px))":"18px 22px 22px" }}>
+          <div style={{ fontSize:17, fontWeight:700, color:C.text, lineHeight:1.35, marginBottom:12 }}>{q.enunciado}</div>
+          {q.imagen_url && <img src={q.imagen_url} alt="" style={{ width:"100%", maxHeight:230, objectFit:"contain", borderRadius:14, border:`1px solid ${C.border}`, marginBottom:12, background:C.surfaceAlt }}/>}
+          {!mia && abierta ? (
+            <>
+              {multiple && <div style={{ display:"inline-block", fontSize:11.5, fontWeight:700, color:VERDE, background:VERDE_SUAVE, borderRadius:99, padding:"3px 10px", marginBottom:10 }}>Varias respuestas</div>}
+              {orden.map((i,k)=>opcion(i,k))}
+              {multiple && <button onClick={()=>enviar(elegidas)} disabled={guardando||!elegidas.length} style={{ width:"100%", marginTop:4, padding:"13px", borderRadius:14, border:"none", cursor:guardando||!elegidas.length?"default":"pointer", background:guardando||!elegidas.length?C.surfaceHover:"linear-gradient(135deg,#1DB989,#13A0A6)", color:guardando||!elegidas.length?C.textMuted:"#fff", fontFamily:font.body, fontSize:15, fontWeight:800 }}>{guardando?"Guardando...":"Responder"}</button>}
+              {guardando && !multiple && <div style={{ fontSize:12.5, color:C.textMuted, textAlign:"center" }}>Guardando...</div>}
+              {error && <div style={{ fontSize:13, color:C.red, marginTop:6 }}>{error}</div>}
+            </>
+          ) : !revelada ? (
+            <>
+              {orden.map((i,k)=>mia?.elegidas?.includes(i) ? opcion(i,k) : null)}
+              <div style={{ textAlign:"center", padding:"14px 6px 4px" }}>
+                <div style={{ width:56, height:56, margin:"0 auto 10px", borderRadius:"50%", background:VERDE_SUAVE, color:VERDE, display:"grid", placeItems:"center", fontSize:28, fontWeight:800 }}>✓</div>
+                <div style={{ fontSize:18, fontWeight:800, color:C.text }}>¡Respuesta guardada!</div>
+                {miTiempo!=null && <div style={{ display:"inline-block", marginTop:6, fontFamily:font.mono, fontSize:12.5, fontWeight:700, color:VERDE, background:VERDE_SUAVE, borderRadius:99, padding:"3px 10px" }}>⏱ {fmtSegundos(miTiempo)}</div>}
+                <div style={{ marginTop:14, textAlign:"left" }}>
+                  <div style={{ display:"flex", justifyContent:"space-between", fontSize:12.5, color:C.textMuted, marginBottom:5 }}><span>Equipo</span><span>{av.n} de {av.total}</span></div>
+                  <div style={{ height:8, borderRadius:99, background:C.surfaceHover, overflow:"hidden" }}><div style={{ width:`${pctEquipo}%`, height:"100%", borderRadius:99, background:"linear-gradient(90deg,#1DB989,#13A0A6)" }}/></div>
+                  <div style={{ fontSize:12.5, color:C.textSub, marginTop:10, textAlign:"center" }}>🏆 Resultado y top: {user.role==="advisor" ? "al marcar tu salida" : `cuando responda el ${Math.round(CAPSULA_PCT_REVELAR*100)} %`}</div>
+                </div>
               </div>
-            ))}
-            {miPos>5 && <div style={{ fontSize:12.5, color:C.textMuted, padding:"4px 8px" }}>Tú: puesto {miPos} · {fmtSegundos(miTiempo)}</div>}
-            <div style={{ fontSize:12, color:C.textMuted, marginTop:8 }}>{av.respondieron} respondieron · {top.length} acertaron</div>
-          </>
-        )}
+            </>
+          ) : (
+            <>
+              <div style={{ borderRadius:14, padding:"11px 14px", marginBottom:12, background: !mia ? C.surfaceHover : mia.acierto ? "linear-gradient(135deg,#1DB989,#13A0A6)" : C.redDim, color: !mia ? C.textSub : mia.acierto ? "#fff" : C.red, fontWeight:800, fontSize:15, display:"flex", justifyContent:"space-between", gap:10, flexWrap:"wrap" }}>
+                <span>{!mia ? "No respondiste esta cápsula" : mia.acierto ? "🎉 ¡Correcto!" : "Esta vez no"}</span>
+                {mia?.acierto && <span style={{ fontFamily:font.mono, fontSize:13 }}>{fmtSegundos(miTiempo)}{miPos?` · puesto ${miPos}`:""}</span>}
+              </div>
+              {orden.map((i,k)=>((q.correctas||[]).includes(i) || mia?.elegidas?.includes(i)) ? opcion(i, k, (q.correctas||[]).includes(i) ? "ok" : "ko") : null)}
+              {q.explicacion && <div style={{ display:"flex", gap:10, background:VERDE_SUAVE, borderRadius:14, padding:"11px 13px", fontSize:13.5, color:C.text, lineHeight:1.45, margin:"4px 0 14px" }}><span style={{ fontSize:17 }}>💡</span><span>{q.explicacion}</span></div>}
+              <div style={{ border:`1px solid ${C.border}`, borderRadius:16, padding:"12px 12px 8px" }}>
+                <div style={{ display:"flex", justifyContent:"space-between", alignItems:"baseline", marginBottom:6 }}>
+                  <span style={{ fontSize:15, fontWeight:800, color:C.text }}>🏆 {abierta ? "Top de hoy" : "Top"}</span>
+                  <span style={{ fontSize:12, color:C.textMuted }}>{top.length} de {av.respondieron} acertaron</span>
+                </div>
+                {top.length===0 && <div style={{ fontSize:13, color:C.textMuted, padding:"6px 0" }}>Nadie acertó</div>}
+                {top.slice(0,5).map((r,i)=>(
+                  <div key={r.id} style={{ display:"flex", alignItems:"center", gap:10, padding:"8px 8px", borderRadius:10, background:r.usuario_id===uid?VERDE_SUAVE:"transparent", fontSize:14, color:C.text }}>
+                    <span style={{ width:26, textAlign:"center", fontSize:i<3?18:13, fontWeight:700, color:C.textMuted }}>{medalla(i)}</span>
+                    <span style={{ flex:1, fontWeight:r.usuario_id===uid?800:500 }}>{r.usuario_id===uid ? "Tú" : (r.usuario_nombre||"—")}</span>
+                    <span style={{ fontFamily:font.mono, fontSize:12.5, color:C.textMuted }}>{fmtSegundos(r.ms)}</span>
+                  </div>
+                ))}
+                {miPos>5 && <div style={{ display:"flex", gap:10, padding:"8px", borderRadius:10, background:VERDE_SUAVE, fontSize:14, fontWeight:800 }}><span style={{ width:26, textAlign:"center" }}>{miPos}</span><span style={{ flex:1 }}>Tú</span><span style={{ fontFamily:font.mono, fontSize:12.5 }}>{fmtSegundos(miTiempo)}</span></div>}
+              </div>
+            </>
+          )}
+        </div>
       </div>
     </div>, document.body);
 }
 
 // Burbuja flotante (solo el día que hay cápsula), 18 dic 2026, diseño elegido por Santiago: el
-// cerebro (🧠) sobre un círculo amarillo con una chispa que titila, pastilla verde agua con la
+// cerebro (🧠) sobre un círculo amarillo con una chispa que titila siempre, pastilla verde agua con la
 // palabra "Cápsula", y un tambaleo cada tanto mientras no se responde. Respondida: "Lista ✓";
 // con resultado: "🏆 Top". Con "reducir movimiento" queda quieta.
 function CapsulaBurbuja({ estado, onClick, isMobile, bottom }) {
@@ -14889,7 +14940,7 @@ function CapsulaBurbuja({ estado, onClick, isMobile, bottom }) {
         @media (prefers-reduced-motion: reduce){.ozen-capsula-tambalea,.ozen-capsula-chispa{animation:none !important}}`}</style>
       <span style={{ position:"relative", width:isMobile?34:36, height:isMobile?34:36, borderRadius:"50%", background:"#FFE066", display:"grid", placeItems:"center", fontSize:isMobile?18:19, flexShrink:0 }}>
         🧠
-        <span className={pendiente?"ozen-capsula-chispa":undefined} style={{ position:"absolute", top:-8, right:-6, color:"#FFE066", fontSize:12, lineHeight:1, textShadow:"0 0 4px rgba(0,0,0,0.15)" }}>✦</span>
+        <span className="ozen-capsula-chispa" style={{ position:"absolute", top:-10, right:-9, color:"#FFE066", fontSize:15, lineHeight:1, textShadow:"0 0 6px rgba(255,224,102,0.9), 0 1px 2px rgba(0,0,0,0.25)" }}>✦</span>
       </span>
       <span style={{ whiteSpace:"nowrap" }}>{texto}</span>
       {pendiente && <span style={{ position:"absolute", top:-3, left:30, width:12, height:12, borderRadius:"50%", background:C.red, border:"2px solid #fff" }}/>}
