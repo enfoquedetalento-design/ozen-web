@@ -705,6 +705,18 @@ fases; cada una se cierra confirmando con Santiago antes de seguir.
   importan mayúsculas). Así quedaron las 4 de Ventas: reabrir Flexipago (REABRIR), Notacrédito y
   Corregir factura (CORREGIR) y Eliminar venta (BORRAR). Nota: en la máquina de práctica ESLint
   sobre `src/App.jsx` ya tarda unos 3 minutos; si se corta, correrlo otra vez o por fuera.
+- **Navegación por permisos (18 dic 2026, en `staging`, falta que Santiago la pruebe):** módulos,
+  pestañas y pantallas ya NO se deciden por rol. `tieneArea(user, id)` dice si alguien entra a un
+  módulo (Ventas: alguna pestaña de `tabsVentas`; Operaciones: `operaciones.ver`; Asistencia: algún
+  permiso `asistencia.*`, o `turnos.ver` si no es cuenta de tienda; La Junta: `junta.ver`; Escuela:
+  alguna pestaña de `tabsCapacitacion`). `areasPara`, `eligeModulo`, `AreaSelector` y `tabsPara`
+  salen de ahí. Asistencia usa el estilo de administrador (Turnos con Malla/Informes/Mi Historial y
+  Registros) si la persona tiene `asistencia.panel`, `asistencia.registros.ver` o
+  `asistencia.informes` (`asistenciaEstiloAdmin`); si no, el del asesor. `renderScreen` pinta cada
+  pantalla por módulo + permiso, sin ramas por rol (la cuenta de tienda conserva su Ventas/
+  Operaciones; si le habilitan otro módulo, entra con `area`). Con los permisos de siempre cada rol
+  ve lo mismo de antes (probado rol por rol). **Un módulo nuevo debe sumarse a `tieneArea`,
+  `tabsPara` y `renderScreen` con sus permisos, nunca con `user.role`.**
 - **REGLA PARA TODOS LOS CHATS — permisos de módulos nuevos:** un módulo nuevo NO edita la lista
   `PERMISOS`. Declara sus permisos junto a su propio código con
   `registrarPermisos({ grupo, label, ic, permisos:[{ id, label, r:{ rol:1 | "condición" },

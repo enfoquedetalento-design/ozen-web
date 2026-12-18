@@ -1005,10 +1005,12 @@ const tabsCapacitacion = (user) => ADMIN_TABS_CAPACITACION.filter(t => t.id==="m
 const puedeUsarAreas = (user) => user.role==="admin" || user.role==="master" || user.role==="visualizador" || user.role==="admin_finanzas" || user.role==="admin_turnos";
 // Quién ve la pantalla de módulos al entrar y el selector de áreas arriba: los admins (puedeUsarAreas)
 // y los asesores (solo Asistencia y Escuela OZEN). La cuenta de tienda no: va directo a Ventas.
-const eligeModulo = (user) => puedeUsarAreas(user) || user.role==="advisor";
+// (18 dic 2026) Ya no es por rol: elige módulo toda cuenta personal que tenga al menos un módulo
+// (ver tieneArea). La cuenta de tienda sigue entrando directo a Ventas.
+const eligeModulo = (user) => !esCuentaTienda(user) && areasPara(user).length>0;
 // Quién puede elegir el área "Ventas" desde el selector. Admin y Visualizador entran en modo
 // solo lectura (ver ventasSoloLectura); master y admin_finanzas entran completo.
-const puedeUsarVentasArea = (user) => user.role==="master" || user.role==="admin_finanzas" || user.role==="admin" || user.role==="visualizador" || user.role==="admin_turnos";
+// (Aquí vivía `puedeUsarVentasArea`; desde el 18 dic 2026 el módulo Ventas sale por permisos: tieneArea.)
 // Quién solo puede VER Ventas (lista, métricas, caja) sin registrar ni corregir nada.
 const ventasSoloLectura = (user) => user.role==="admin" || user.role==="visualizador" || user.role==="admin_turnos";
 // Todo el que entra a Ventas ve la pestaña Registrar venta. Admin, Admin Turnos y Visualizador
@@ -1099,7 +1101,7 @@ const tabsAsistencia = (user) => centrarMas(ADMIN_TABS_ASISTENCIA.filter(t => t.
 const tabsAsesor = (user) => centrarMas(ADVISOR_TABS.filter(t => puede(user, PERMISO_DE_TAB_ASISTENCIA[t.id])));
 // Pantalla con la que abre Asistencia: Turnos (o la primera vista que pueda ver); el + nunca.
 const inicioAsistencia = (user) => {
-  if(user.role==="advisor") return tabsAsesor(user).find(t=>!esBotonMas(t.id))?.id || "schedule";
+  if(!asistenciaEstiloAdmin(user)) return tabsAsesor(user).find(t=>!esBotonMas(t.id))?.id || "schedule";
   return vistasTurnosAsistencia(user)[0]?.[0] || (puede(user, "asistencia.registros.ver") ? "records" : "turnos");
 };
 // Qué puede hacer en Turnos, acción por acción. `algo` = tiene al menos una (para mostrar Editar/⚙).
@@ -1120,11 +1122,32 @@ const centrarMas = (tabs) => {
 // Pestañas de Operaciones para cualquier cuenta personal con permiso (admins y, desde el 18 dic 2026,
 // también asesores a quienes se les da "Entrar a Operaciones" en Permisos).
 const tabsOperaciones = (user, liderOper) => { const t = ADMIN_TABS_OPERACIONES.filter(t=>(t.id!=="op_indicadores" || puedeOper(user, "operaciones.indicadores.ver")) && (t.id!=="op_producto" || puedeOper(user, "operaciones.producto.ver", liderOper))); if(!opMasDisponible(user, liderOper)) return t; const m = Math.ceil(t.length/2); return [...t.slice(0,m), { id:"op_mas", icon:"➕", label:"Nueva orden" }, ...t.slice(m)]; };
-const tabsPara = (user, area, liderOper="", juntaLideres=[]) => !puedeUsarAreas(user)
-  // Cuenta de tienda (26 nov 2026): elige arriba entre Ventas y Operaciones como las demás cuentas;
-  // en Ventas el dock trae sus pestañas (+ Turnos) y en Operaciones solo su pestaña.
-  ? (esCuentaTienda(user) ? (area==="operaciones" ? [{ id:"op_externas", icon:"🧰", label:"Externas · clientes", corto:"Externas" }, ...(opMasDisponible(user, liderOper) ? [{ id:"op_mas", icon:"➕", label:"Nueva orden" }] : []), { id:"op_internas", icon:"📦", label:"Internas · tienda", corto:"Internas" }] : centrarMas([...tabsVentas(user), ...(puede(user, "turnos.ver") ? [{ id:"turnos", icon:"📅", label:"Turnos" }] : [])])) : area==="capacitacion" ? tabsCapacitacion(user) : area==="operaciones" ? tabsOperaciones(user, liderOper) : tabsAsesor(user))
-  : (area==="junta" ? tabsJunta(user, juntaLideres) : area==="operaciones" ? tabsOperaciones(user, liderOper) : area==="ventas" ? tabsVentas(user) : area==="capacitacion" ? tabsCapacitacion(user) : tabsAsistencia(user));
+// ── Módulos y pestañas según PERMISOS, no según rol (18 dic 2026) ──────────────────────────────
+// Un módulo aparece si la persona tiene al menos un permiso para entrar en él, y cada pestaña si
+// tiene el permiso de esa pestaña. Con los permisos de siempre, cada rol ve exactamente lo mismo de
+// antes; lo que se habilite por persona en Permisos se suma.
+const PERM_ASISTENCIA_PROPIOS = ["asistencia.marcar","asistencia.historial","asistencia.panel","asistencia.registros.ver","asistencia.informes"];
+// Asistencia "de administrador" (Turnos con Malla · Informes · Mi Historial, y Registros) para quien
+// ve el panel, los registros o los informes; si no, la del asesor (Turnos · Marcar · Mi Historial).
+const asistenciaEstiloAdmin = (user) => ["asistencia.panel","asistencia.registros.ver","asistencia.informes"].some(p=>puede(user, p));
+const tieneArea = (user, id) => id==="ventas" ? tabsVentas(user).length>0
+  : id==="operaciones" ? puedeOper(user, "operaciones.ver")
+  // La cuenta de tienda ve Turnos dentro de Ventas, así que eso solo no le abre Asistencia.
+  : id==="asistencia" ? (PERM_ASISTENCIA_PROPIOS.some(p=>puede(user, p)) || (!esCuentaTienda(user) && puede(user, "turnos.ver")))
+  : id==="junta" ? puede(user, "junta.ver")
+  : id==="capacitacion" ? tabsCapacitacion(user).length>0
+  : false;
+const tabsPara = (user, area, liderOper="", juntaLideres=[]) => {
+  const tienda = esCuentaTienda(user);
+  const a = area || (tienda ? "ventas" : "asistencia");
+  if (a==="junta") return tabsJunta(user, juntaLideres);
+  // Cuenta de tienda (26 nov 2026): en Operaciones solo su pestaña; en Ventas el dock trae sus
+  // pestañas (+ Turnos).
+  if (a==="operaciones") return tienda ? [{ id:"op_externas", icon:"🧰", label:"Externas · clientes", corto:"Externas" }, ...(opMasDisponible(user, liderOper) ? [{ id:"op_mas", icon:"➕", label:"Nueva orden" }] : []), { id:"op_internas", icon:"📦", label:"Internas · tienda", corto:"Internas" }] : tabsOperaciones(user, liderOper);
+  if (a==="ventas") return tienda ? centrarMas([...tabsVentas(user), ...(puede(user, "turnos.ver") ? [{ id:"turnos", icon:"📅", label:"Turnos" }] : [])]) : tabsVentas(user);
+  if (a==="capacitacion") return tabsCapacitacion(user);
+  return asistenciaEstiloAdmin(user) ? tabsAsistencia(user) : tabsAsesor(user);
+};
 
 // ── Vencimiento de contraseña ────────────────────────────────────────────────
 const DIAS_EXPIRACION_PASSWORD = 90;
@@ -1150,7 +1173,7 @@ const AREAS_NAV = [
   // áreas es una fila de botones: ahí se muestra el nombre corto.
   { id:"capacitacion", label:"Escuela OZEN", corto:"Escuela", ic:"book" },
 ];
-const areasPara = (user) => AREAS_NAV.filter(a => user.role==="tienda" ? (a.id==="ventas" || (a.id==="operaciones" && puedeOper(user, "operaciones.ver"))) : user.role==="advisor" ? (a.id==="asistencia" || a.id==="capacitacion" || (a.id==="operaciones" && puedeOper(user, "operaciones.ver"))) : ((a.id!=="ventas" || puedeUsarVentasArea(user)) && (a.id!=="operaciones" || puedeOper(user, "operaciones.ver"))));
+const areasPara = (user) => AREAS_NAV.filter(a => tieneArea(user, a.id));
 // "OZEN Unicentro" → "Unicentro": en la barra y en las etiquetas el prefijo de marca sobra.
 const nombreTiendaCorto = (s) => (s?.name || "").replace(/^OZEN\s+/i, "") || "—";
 const colorTienda = (s) => s?.color || "#6b7280";
@@ -6371,11 +6394,11 @@ function AreaSelector({ user, onChoose, onLogout }) {
   // Propuesta A: mismo orden e íconos de línea que el selector de áreas de la barra superior, y un
   // solo color de acento (Base) — antes cada módulo tenía un color propio fuera de la paleta.
   const modulos = [
-    { id:"ventas", icon:<Icon n="receipt" s={24}/>, titulo:"Ventas", desc:ventasSoloLectura(user) ? "Solo para ver — no se puede registrar ni corregir nada" : "Registro de ventas, caja, metas y métricas por tienda", accent:C.gold, mostrar:puedeUsarVentasArea(user) },
-    { id:"operaciones", icon:<Icon n="box" s={24}/>, titulo:"Operaciones", desc:user.role==="visualizador" ? "Solo para ver — órdenes de clientes y solicitudes de las tiendas" : "Órdenes de clientes (arreglos, marcaciones, garantías) y solicitudes de las tiendas", accent:C.gold, mostrar:(puedeUsarAreas(user) || user.role==="advisor") && puedeOper(user, "operaciones.ver") },
-    { id:"asistencia", icon:<Icon n="clock" s={24}/>, titulo:"Registro de Asistencia", desc:user.role==="advisor" ? "Marca tu asistencia, revisa tu historial y tus turnos" : "Panel, registros, turnos, asesores, tiendas e informes", accent:C.gold, mostrar:true },
-    { id:"junta", icon:<Icon n="users" s={24}/>, titulo:"La Junta Administrativa", desc:"Equipo, seguimiento semanal y guion de la reunión", accent:C.gold, mostrar:puedeUsarAreas(user) },
-    { id:"capacitacion", icon:<Icon n="book" s={24}/>, titulo:"Escuela OZEN", desc:user.role==="visualizador" ? "Progreso del equipo en cada curso" : user.role==="advisor" ? "Tus cursos de inducción y capacitación, con sus quizzes" : "Cursos de inducción y capacitación — y el progreso de cada persona", accent:C.gold, mostrar:true },
+    { id:"ventas", icon:<Icon n="receipt" s={24}/>, titulo:"Ventas", desc:ventasSoloLectura(user) ? "Solo para ver — no se puede registrar ni corregir nada" : "Registro de ventas, caja, metas y métricas por tienda", accent:C.gold, mostrar:tieneArea(user, "ventas") },
+    { id:"operaciones", icon:<Icon n="box" s={24}/>, titulo:"Operaciones", desc:user.role==="visualizador" ? "Solo para ver — órdenes de clientes y solicitudes de las tiendas" : "Órdenes de clientes (arreglos, marcaciones, garantías) y solicitudes de las tiendas", accent:C.gold, mostrar:tieneArea(user, "operaciones") },
+    { id:"asistencia", icon:<Icon n="clock" s={24}/>, titulo:"Registro de Asistencia", desc:user.role==="advisor" ? "Marca tu asistencia, revisa tu historial y tus turnos" : "Panel, registros, turnos, asesores, tiendas e informes", accent:C.gold, mostrar:tieneArea(user, "asistencia") },
+    { id:"junta", icon:<Icon n="users" s={24}/>, titulo:"La Junta Administrativa", desc:"Equipo, seguimiento semanal y guion de la reunión", accent:C.gold, mostrar:tieneArea(user, "junta") },
+    { id:"capacitacion", icon:<Icon n="book" s={24}/>, titulo:"Escuela OZEN", desc:user.role==="visualizador" ? "Progreso del equipo en cada curso" : user.role==="advisor" ? "Tus cursos de inducción y capacitación, con sus quizzes" : "Cursos de inducción y capacitación — y el progreso de cada persona", accent:C.gold, mostrar:tieneArea(user, "capacitacion") },
   ].filter(m=>m.mostrar);
   const isMobile = useIsMobile();
   const horaCol = toColombiaDate().getHours();
@@ -18312,7 +18335,7 @@ export default function App() {
   const entrarVerComo=(u)=>{ if(!puede(usuarioSesion,"cuenta.permisos")) return; permVerComoActivar(true); setVerComo(u); setMostrarUsuarios(false); setArea(null); setTab(esCuentaTienda(u)?"metricas":eligeModulo(u)?null:"checkin"); };
   const salirVerComo=()=>{ permVerComoActivar(false); setVerComo(null); setArea(null); setTab(eligeModulo(usuarioSesion)?null:"checkin"); setMostrarUsuarios(true); };
   const bandaVerComo = verComo ? <BandaVerComo u={verComo} onSalir={salirVerComo}/> : null;
-  const chooseArea=(a)=>{setArea(a);setTab(a==="junta"?"seguimiento":a==="operaciones"?"op_externas":a==="ventas"?"metricas":a==="capacitacion"?(tomaCapacitaciones(user)?"mis_cursos":"progreso"):inicioAsistencia(user));};
+  const chooseArea=(a)=>{ setArea(a); const pref = a==="junta"?"seguimiento":a==="operaciones"?"op_externas":a==="ventas"?"metricas":a==="capacitacion"?(tomaCapacitaciones(user)?"mis_cursos":"progreso"):inicioAsistencia(user); const tabsA = a==="asistencia" ? null : tabsPara(user, a, "", juntaLideres); setTab(!tabsA || tabsA.some(t=>t.id===pref) ? pref : (tabsA.find(t=>!esBotonMas(t.id))?.id || pref)); };
   const addRecord=(r)=>setRecords(prev=>[r,...prev]);
   // Sin argumento (botón 🔄) siempre recarga. Con `maxEdadMs` solo recarga si la última carga es
   // más vieja que eso — así el login justo después de abrir la página, o "volver a la pestaña"
@@ -18498,36 +18521,9 @@ export default function App() {
   const liderOper = opConfig.find(c=>c.clave==="lider_usuario_id")?.valor || "";
   const propsOperaciones = { user, users, stores, ventas, pedirNueva:opNueva, onNuevaUsada:()=>setOpNueva(null), onCobrar:cobrarOrden, ops:opExternas, setOps:setOpExternas, sols:opInternas, setSols:setOpInternas, foco:opFoco, onFocoUsado:()=>setOpFoco(null), pedidoFiltro:opPedido, onFiltroUsado:()=>setOpPedido(null), onPedirFiltro:(ficha,tienda,tipo="ext")=>{ setOpPedido({ ficha, tienda, tipo, t:Date.now() }); setTab(tipo==="int"?"op_internas":"op_externas"); }, onIrA:(tipo,id)=>{ setOpFoco({ tipo, id, t:Date.now() }); setTab(tipo==="int"?"op_internas":"op_externas"); }, config:opConfig, setConfig:setOpConfig, estado:opEstado, onCargar:cargarOperaciones, todoCargado:opTodoCargado, isMobile };
   const renderScreen=()=>{
-    if(puedeUsarAreas(user)){
-      if(area==="junta"){
-        // "guion" (Rol de Monitor) ya no es pestaña: abre Perfiles y áreas con esa opción elegida.
-        if(tab==="equipo" || tab==="guion") return <JuntaEquipoEditarContext.Provider value={puede(user, "junta.equipo.editar")}><JuntaEquipoTab lideres={juntaLideres} setLideres={setJuntaLideres} areas={juntaAreas} setAreas={setJuntaAreas} liderAreas={juntaLiderAreas} setLiderAreas={setJuntaLiderAreas} isMobile={isMobile} monitor={getMonitorActual(juntaLideres)} verMonitor={puede(user, "junta.ver")} vistaInicial={tab==="guion"?"monitor":undefined}/></JuntaEquipoEditarContext.Provider>;
-        // Indicadores y Acuerdos ya no son pestañas (22 nov 2026): viven dentro de Seguimiento.
-        if(tab==="seguimiento" || tab==="indicadores" || tab==="acuerdos") return <JuntaSeguimientoScreen user={user} lideres={juntaLideres} compromisos={juntaCompromisos} setCompromisos={setJuntaCompromisos} acuerdos={juntaAcuerdos} congelados={juntaIndicadoresCongelados} setCongelados={setJuntaIndicadoresCongelados} isMobile={isMobile}/>;
-      } else if(area==="ventas"){
-        if(tab==="registrar" && puede(user, "ventas.registrar.ver")) return <VentasRegistrarScreen ordenACobrar={ordenACobrar} onOrdenCobrada={ordenCobrada} opAvisos={opEstado==="listo" ? opExternas : opCampana} onIrAOrden={(tipo,id)=>{ setOpFoco({ tipo, id, t:Date.now() }); if(!esCuentaTienda(user)) setArea("operaciones"); setTab(tipo==="int"?"op_internas":"op_externas"); }} tiendaActiva={tiendaActiva} onVerLista={()=>setTab("lista")} user={user} stores={stores} users={users} records={records} ventas={ventas} setVentas={setVentas} ventasItems={ventasItems} setVentasItems={setVentasItems} ventasAbonos={ventasAbonos} setVentasAbonos={setVentasAbonos} ventasAjustes={ventasAjustes} setVentasAjustes={setVentasAjustes} metas={ventasMetas} esAdmin={esAdminDeVentas(user)} soloLectura={!puede(user, "ventas.registrar.guardar")} isMobile={isMobile}/>;
-        if(tab==="lista" && puede(user, "ventas.lista.ver")) return conSelectorLista(<VentasListaScreen key={listaPedido?.t||"lista"} pedido={listaPedido} user={user} stores={stores} users={users} records={records} ventas={ventas} setVentas={setVentas} ventasItems={ventasItems} setVentasItems={setVentasItems} ventasAbonos={ventasAbonos} setVentasAbonos={setVentasAbonos} ajustes={ventasAjustes} setAjustes={setVentasAjustes} metas={ventasMetas} esAdmin={esAdminDeVentas(user)} soloLectura={ventasSoloLectura(user)}/>);
-        if(tab==="metricas" && puede(user, "ventas.metricas.ver")) return conSelectorMet(<VentasMetricasScreen vistaMet={vistaMet} onVerListaHoy={verListaHoy} user={user} stores={stores} users={users} records={records} ventas={ventas} ventasItems={ventasItems} ventasAbonos={ventasAbonos} ventasAjustes={ventasAjustes} metas={ventasMetas} setMetas={setVentasMetas} metasAsesor={ventasMetasAsesor} setMetasAsesor={setVentasMetasAsesor} esAdmin={esAdminDeVentas(user)} puedeAsignarMetas={puede(user, "ventas.metas.asignar")} isMobile={isMobile} turnosAsignaciones={turnosAsignaciones} turnosGlobales={turnosGlobales}/>);
-        if(tab==="caja" && puede(user, "caja.ver")) return conSelectorMet(tiendaActiva ? <VentasCajaScreen tiendaActiva={tiendaActiva} user={user} stores={stores} users={users} ventas={ventas} ventasItems={ventasItems} ventasAbonos={ventasAbonos} ventasAjustes={ventasAjustes} gastos={cajaGastos} setGastos={setCajaGastos} aperturas={cajaAperturas} setAperturas={setCajaAperturas} cierres={cajaCierres} setCierres={setCajaCierres} recolecciones={cajaRecolecciones} setRecolecciones={setCajaRecolecciones} solicitudesBorrado={cajaSolicitudesBorrado} setSolicitudesBorrado={setCajaSolicitudesBorrado} puedeRecoleccion={puede(user, "caja.recoleccion.registrar")} soloLectura={!puede(user, "caja.registrar")} isMobile={isMobile} turnosAsignaciones={turnosAsignaciones} turnosHorarios={turnosHorarios} lideres={juntaLideres}/> : elegirTiendaPantalla("Elige la tienda para ver su caja"));
-      } else if(area==="operaciones"){
-        if(tab==="op_externas" && puedeOper(user, "operaciones.ver")) return <OperacionesExternasScreen {...propsOperaciones}/>;
-        if(tab==="op_internas" && puedeOper(user, "operaciones.ver")) return <OperacionesInternasScreen {...propsOperaciones}/>;
-        if(tab==="op_indicadores" && puedeOper(user, "operaciones.indicadores.ver")) return <OperacionesIndicadoresScreen {...propsOperaciones}/>;
-        if(tab==="op_producto" && puedeOper(user, "operaciones.producto.ver", liderOper)) return <OperacionesProductoScreen {...propsOperaciones}/>;
-      } else if(area==="capacitacion"){
-        if(tab==="mis_cursos" && tomaCapacitaciones(user)) return <CapacitacionMisCursosScreen {...propsCapacitacion}/>;
-        if(tab==="progreso")     return <CapacitacionProgresoScreen users={users} {...propsCapacitacion}/>;
-        if(tab==="cursos_admin" && puedeEditarCapacitacion(user)) return <CapacitacionAdminScreen {...propsCapacitacion}/>;
-      } else {
-        // Asistencia (22 nov 2026): Turnos lleva arriba el selector Malla · Informes · Mi Historial
-        // (como Métricas en Ventas); Registros es su propia pestaña.
-        if(tab==="records" && puede(user, "asistencia.registros.ver")) return <RecordsScreen records={records} stores={stores} users={users} isMobile={isMobile} turnosHorarios={turnosHorarios} turnosAsignaciones={turnosAsignaciones} user={user} onRecordDeleted={onRecordDeletedAdmin} onRecordUpdated={onRecordUpdatedAdmin}/>;
-        if(tab==="turnos" && puede(user, "turnos.ver")) return conSelectorTurnos(<TurnosScreen users={users} setUsers={setUsers} stores={stores} setStores={setStores} turnosGlobales={turnosGlobales} setTurnosGlobales={setTurnosGlobales} asignaciones={turnosAsignaciones} setAsignaciones={setTurnosAsignaciones} turnosHorarios={turnosHorarios} setTurnosHorarios={setTurnosHorarios} puedeGestionar={permisosTurnos(user).algo} permisos={permisosTurnos(user)} onSubChange={setTurnosSub} userName={user.name}
-          cuadroAsistencia={puede(user, "asistencia.panel") ? <AsistenciaHoyCuadro records={records} stores={stores} users={users} turnosHorarios={turnosHorarios} turnosAsignaciones={turnosAsignaciones}/> : null}/>);
-        if(tab==="mi_historial" && puede(user, "asistencia.historial")) return conSelectorTurnos(<HistoryScreen user={user} records={records} stores={stores} onRecordUpdated={onRecordUpdatedAdmin} turnosHorarios={turnosHorarios} turnosAsignaciones={turnosAsignaciones}/>);
-        if(tab==="reports" && puede(user, "asistencia.informes")) return conSelectorTurnos(<ReportsScreen records={records} users={users} stores={stores} isMobile={isMobile} turnosHorarios={turnosHorarios} turnosAsignaciones={turnosAsignaciones}/>);
-      }
-    } else if(esCuentaTienda(user)){
+    // (18 dic 2026) Cada pantalla se pinta si la persona tiene el permiso, sin importar su rol.
+    const a = area || (esCuentaTienda(user) ? "ventas" : "asistencia");
+    if(esCuentaTienda(user) && (a==="ventas" || a==="operaciones")){
       if(tab==="registrar") return <VentasRegistrarScreen ordenACobrar={ordenACobrar} onOrdenCobrada={ordenCobrada} opAvisos={opEstado==="listo" ? opExternas : opCampana} onIrAOrden={(tipo,id)=>{ setOpFoco({ tipo, id, t:Date.now() }); if(!esCuentaTienda(user)) setArea("operaciones"); setTab(tipo==="int"?"op_internas":"op_externas"); }} tiendaActiva={tiendaActiva} onVerLista={()=>setTab("lista")} user={user} stores={stores} users={users} records={records} ventas={ventas} setVentas={setVentas} ventasItems={ventasItems} setVentasItems={setVentasItems} ventasAbonos={ventasAbonos} setVentasAbonos={setVentasAbonos} ventasAjustes={ventasAjustes} setVentasAjustes={setVentasAjustes} metas={ventasMetas} esAdmin={false} soloLectura={!puede(user, "ventas.registrar.guardar")} isMobile={isMobile}/>;
       if(tab==="lista" && puede(user, "ventas.lista.ver")) return conSelectorLista(<VentasListaScreen key={listaPedido?.t||"lista"} pedido={listaPedido} user={user} stores={stores} users={users} records={records} ventas={ventas} setVentas={setVentas} ventasItems={ventasItems} setVentasItems={setVentasItems} ventasAbonos={ventasAbonos} setVentasAbonos={setVentasAbonos} ajustes={ventasAjustes} setAjustes={setVentasAjustes} metas={ventasMetas} esAdmin={false} soloLectura={false}/>);
       if(tab==="metricas" && puede(user, "ventas.metricas.ver")) return conSelectorMet(<VentasMetricasScreen vistaMet={vistaMet} onVerListaHoy={verListaHoy} user={user} stores={stores} users={users} records={records} ventas={ventas} ventasItems={ventasItems} ventasAbonos={ventasAbonos} ventasAjustes={ventasAjustes} metas={ventasMetas} setMetas={setVentasMetas} metasAsesor={ventasMetasAsesor} setMetasAsesor={setVentasMetasAsesor} esAdmin={false} puedeAsignarMetas={puede(user, "ventas.metas.asignar")} isMobile={isMobile} turnosAsignaciones={turnosAsignaciones} turnosGlobales={turnosGlobales}/>);
@@ -18540,16 +18536,40 @@ export default function App() {
       // Administrar — la cuenta de tienda ve quién tiene turno sin poder cambiar nada.
       if(tab==="turnos")    return <TurnosScreen users={users} setUsers={setUsers} stores={stores} setStores={setStores} turnosGlobales={turnosGlobales} setTurnosGlobales={setTurnosGlobales} asignaciones={turnosAsignaciones} setAsignaciones={setTurnosAsignaciones} turnosHorarios={turnosHorarios} setTurnosHorarios={setTurnosHorarios} puedeGestionar={false} userName={user.name}/>;
     } else {
-      if(area==="operaciones"){
+      if(a==="junta" && puede(user, "junta.ver")){
+        // "guion" (Rol de Monitor) ya no es pestaña: abre Perfiles y áreas con esa opción elegida.
+        if(tab==="equipo" || tab==="guion") return <JuntaEquipoEditarContext.Provider value={puede(user, "junta.equipo.editar")}><JuntaEquipoTab lideres={juntaLideres} setLideres={setJuntaLideres} areas={juntaAreas} setAreas={setJuntaAreas} liderAreas={juntaLiderAreas} setLiderAreas={setJuntaLiderAreas} isMobile={isMobile} monitor={getMonitorActual(juntaLideres)} verMonitor={puede(user, "junta.ver")} vistaInicial={tab==="guion"?"monitor":undefined}/></JuntaEquipoEditarContext.Provider>;
+        // Indicadores y Acuerdos ya no son pestañas (22 nov 2026): viven dentro de Seguimiento.
+        if(tab==="seguimiento" || tab==="indicadores" || tab==="acuerdos") return <JuntaSeguimientoScreen user={user} lideres={juntaLideres} compromisos={juntaCompromisos} setCompromisos={setJuntaCompromisos} acuerdos={juntaAcuerdos} congelados={juntaIndicadoresCongelados} setCongelados={setJuntaIndicadoresCongelados} isMobile={isMobile}/>;
+      } else if(a==="ventas"){
+        if(tab==="registrar" && puede(user, "ventas.registrar.ver")) return <VentasRegistrarScreen ordenACobrar={ordenACobrar} onOrdenCobrada={ordenCobrada} opAvisos={opEstado==="listo" ? opExternas : opCampana} onIrAOrden={(tipo,id)=>{ setOpFoco({ tipo, id, t:Date.now() }); if(!esCuentaTienda(user)) setArea("operaciones"); setTab(tipo==="int"?"op_internas":"op_externas"); }} tiendaActiva={tiendaActiva} onVerLista={()=>setTab("lista")} user={user} stores={stores} users={users} records={records} ventas={ventas} setVentas={setVentas} ventasItems={ventasItems} setVentasItems={setVentasItems} ventasAbonos={ventasAbonos} setVentasAbonos={setVentasAbonos} ventasAjustes={ventasAjustes} setVentasAjustes={setVentasAjustes} metas={ventasMetas} esAdmin={esAdminDeVentas(user)} soloLectura={!puede(user, "ventas.registrar.guardar")} isMobile={isMobile}/>;
+        if(tab==="lista" && puede(user, "ventas.lista.ver")) return conSelectorLista(<VentasListaScreen key={listaPedido?.t||"lista"} pedido={listaPedido} user={user} stores={stores} users={users} records={records} ventas={ventas} setVentas={setVentas} ventasItems={ventasItems} setVentasItems={setVentasItems} ventasAbonos={ventasAbonos} setVentasAbonos={setVentasAbonos} ajustes={ventasAjustes} setAjustes={setVentasAjustes} metas={ventasMetas} esAdmin={esAdminDeVentas(user)} soloLectura={ventasSoloLectura(user)}/>);
+        if(tab==="metricas" && puede(user, "ventas.metricas.ver")) return conSelectorMet(<VentasMetricasScreen vistaMet={vistaMet} onVerListaHoy={verListaHoy} user={user} stores={stores} users={users} records={records} ventas={ventas} ventasItems={ventasItems} ventasAbonos={ventasAbonos} ventasAjustes={ventasAjustes} metas={ventasMetas} setMetas={setVentasMetas} metasAsesor={ventasMetasAsesor} setMetasAsesor={setVentasMetasAsesor} esAdmin={esAdminDeVentas(user)} puedeAsignarMetas={puede(user, "ventas.metas.asignar")} isMobile={isMobile} turnosAsignaciones={turnosAsignaciones} turnosGlobales={turnosGlobales}/>);
+        if(tab==="caja" && puede(user, "caja.ver")) return conSelectorMet(tiendaActiva ? <VentasCajaScreen tiendaActiva={tiendaActiva} user={user} stores={stores} users={users} ventas={ventas} ventasItems={ventasItems} ventasAbonos={ventasAbonos} ventasAjustes={ventasAjustes} gastos={cajaGastos} setGastos={setCajaGastos} aperturas={cajaAperturas} setAperturas={setCajaAperturas} cierres={cajaCierres} setCierres={setCajaCierres} recolecciones={cajaRecolecciones} setRecolecciones={setCajaRecolecciones} solicitudesBorrado={cajaSolicitudesBorrado} setSolicitudesBorrado={setCajaSolicitudesBorrado} puedeRecoleccion={puede(user, "caja.recoleccion.registrar")} soloLectura={!puede(user, "caja.registrar")} isMobile={isMobile} turnosAsignaciones={turnosAsignaciones} turnosHorarios={turnosHorarios} lideres={juntaLideres}/> : elegirTiendaPantalla("Elige la tienda para ver su caja"));
+      } else if(a==="operaciones"){
         if(tab==="op_externas" && puedeOper(user, "operaciones.ver")) return <OperacionesExternasScreen {...propsOperaciones}/>;
         if(tab==="op_internas" && puedeOper(user, "operaciones.ver")) return <OperacionesInternasScreen {...propsOperaciones}/>;
         if(tab==="op_indicadores" && puedeOper(user, "operaciones.indicadores.ver")) return <OperacionesIndicadoresScreen {...propsOperaciones}/>;
         if(tab==="op_producto" && puedeOper(user, "operaciones.producto.ver", liderOper)) return <OperacionesProductoScreen {...propsOperaciones}/>;
+      } else if(a==="capacitacion"){
+        if(tab==="mis_cursos" && tomaCapacitaciones(user)) return <CapacitacionMisCursosScreen {...propsCapacitacion}/>;
+        if(tab==="progreso" && puede(user, "escuela.progreso")) return <CapacitacionProgresoScreen users={users} {...propsCapacitacion}/>;
+        if(tab==="cursos_admin" && puedeEditarCapacitacion(user)) return <CapacitacionAdminScreen {...propsCapacitacion}/>;
+      } else {
+        // Asistencia (22 nov 2026): Turnos lleva arriba el selector Malla · Informes · Mi Historial
+        // (como Métricas en Ventas); Registros es su propia pestaña.
+        if(tab==="records" && puede(user, "asistencia.registros.ver")) return <RecordsScreen records={records} stores={stores} users={users} isMobile={isMobile} turnosHorarios={turnosHorarios} turnosAsignaciones={turnosAsignaciones} user={user} onRecordDeleted={onRecordDeletedAdmin} onRecordUpdated={onRecordUpdatedAdmin}/>;
+        if(tab==="turnos" && puede(user, "turnos.ver")) return conSelectorTurnos(<TurnosScreen users={users} setUsers={setUsers} stores={stores} setStores={setStores} turnosGlobales={turnosGlobales} setTurnosGlobales={setTurnosGlobales} asignaciones={turnosAsignaciones} setAsignaciones={setTurnosAsignaciones} turnosHorarios={turnosHorarios} setTurnosHorarios={setTurnosHorarios} puedeGestionar={permisosTurnos(user).algo} permisos={permisosTurnos(user)} onSubChange={setTurnosSub} userName={user.name}
+          cuadroAsistencia={puede(user, "asistencia.panel") ? <AsistenciaHoyCuadro records={records} stores={stores} users={users} turnosHorarios={turnosHorarios} turnosAsignaciones={turnosAsignaciones}/> : null}/>);
+        if(tab==="mi_historial" && puede(user, "asistencia.historial")) return conSelectorTurnos(<HistoryScreen user={user} records={records} stores={stores} onRecordUpdated={onRecordUpdatedAdmin} turnosHorarios={turnosHorarios} turnosAsignaciones={turnosAsignaciones}/>);
+        if(tab==="reports" && puede(user, "asistencia.informes")) return conSelectorTurnos(<ReportsScreen records={records} users={users} stores={stores} isMobile={isMobile} turnosHorarios={turnosHorarios} turnosAsignaciones={turnosAsignaciones}/>);
       }
-      if(tab==="checkin")  return <CheckInScreen user={user} records={records} onRecord={addRecord} onRefresh={refreshUserRecords} onRecordUpdated={onRecordUpdatedAdmin} stores={stores} asignaciones={turnosAsignaciones} turnosHorarios={turnosHorarios}/>;
-      if(tab==="history")  return <HistoryScreen user={user} records={records} stores={stores} onRecordUpdated={onRecordUpdatedAdmin} turnosHorarios={turnosHorarios} turnosAsignaciones={turnosAsignaciones}/>;
-      if(tab==="schedule") return <TurnosScreen users={users} setUsers={setUsers} stores={stores} setStores={setStores} turnosGlobales={turnosGlobales} setTurnosGlobales={setTurnosGlobales} asignaciones={turnosAsignaciones} setAsignaciones={setTurnosAsignaciones} turnosHorarios={turnosHorarios} setTurnosHorarios={setTurnosHorarios} puedeGestionar={false} userName={user.name}/>;
-      if(tab==="mis_cursos") return <CapacitacionMisCursosScreen {...propsCapacitacion}/>;
+    }
+    // Pantallas personales de Asistencia (las del asesor), para quien tenga el permiso.
+    if(a==="asistencia"){
+      if(tab==="checkin" && puede(user, "asistencia.marcar"))  return <CheckInScreen user={user} records={records} onRecord={addRecord} onRefresh={refreshUserRecords} onRecordUpdated={onRecordUpdatedAdmin} stores={stores} asignaciones={turnosAsignaciones} turnosHorarios={turnosHorarios}/>;
+      if(tab==="history" && puede(user, "asistencia.historial"))  return <HistoryScreen user={user} records={records} stores={stores} onRecordUpdated={onRecordUpdatedAdmin} turnosHorarios={turnosHorarios} turnosAsignaciones={turnosAsignaciones}/>;
+      if(tab==="schedule" && puede(user, "turnos.ver")) return <TurnosScreen users={users} setUsers={setUsers} stores={stores} setStores={setStores} turnosGlobales={turnosGlobales} setTurnosGlobales={setTurnosGlobales} asignaciones={turnosAsignaciones} setAsignaciones={setTurnosAsignaciones} turnosHorarios={turnosHorarios} setTurnosHorarios={setTurnosHorarios} puedeGestionar={false} userName={user.name}/>;
     }
     return null;
   };
@@ -18678,13 +18698,14 @@ export default function App() {
   );
 
   // Cuenta de tienda: no tiene `area` propia — su "módulo" sale de la pestaña en que está.
-  const areaNav = esCuentaTienda(user) ? ((tab==="op_externas" || tab==="op_internas") ? "operaciones" : "ventas") : area;
-  const elegirModuloTienda = (a) => { if(a==="operaciones") setTab("op_externas"); else { const tv = tabsVentas(user); setTab((tv.find(t=>t.id==="metricas") || tv.find(t=>!esBotonMas(t.id)))?.id || "lista"); } };
+  const tiendaEnOtroModulo = esCuentaTienda(user) && !!area && area!=="ventas" && area!=="operaciones";
+  const areaNav = esCuentaTienda(user) ? (tiendaEnOtroModulo ? area : (tab==="op_externas" || tab==="op_internas") ? "operaciones" : "ventas") : area;
+  const elegirModuloTienda = (a) => { if(a!=="ventas" && a!=="operaciones") return chooseArea(a); setArea(null); if(a==="operaciones") setTab("op_externas"); else { const tv = tabsVentas(user); setTab((tv.find(t=>t.id==="metricas") || tv.find(t=>!esBotonMas(t.id)))?.id || "lista"); } };
   const tabsVisibles = tabsPara(user, areaNav, liderOper, juntaLideres);
-  const esAreaVentas = area==="ventas" || esCuentaTienda(user);
+  const esAreaVentas = area==="ventas" || (esCuentaTienda(user) && !tiendaEnOtroModulo);
   const mostrarTienda = esAreaVentas && tab==="caja";
   // Asistencia de admins: Turnos lleva a la primera vista que la persona puede ver (si no ve la Malla).
-  const esAsistenciaAdmin = puedeUsarAreas(user) && area==="asistencia";
+  const esAsistenciaAdmin = asistenciaEstiloAdmin(user) && area==="asistencia";
   // + de Operaciones: si solo puede una cosa, va directo; si puede las dos, pregunta cuál.
   // + de Operaciones (27 nov 2026): abre la ventana flotante, igual que Registrar venta, Marcar o
   // La Junta. Arriba se elige qué agregar — Orden (cliente), Solicitud (interna) o Producto — según
