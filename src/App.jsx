@@ -1117,11 +1117,14 @@ const centrarMas = (tabs) => {
   extras.forEach((t,k)=>{ if(k%2===0) L.unshift(t); else R.push(t); });
   return [...L, tabs[i], ...R];
 };
+// Pestañas de Operaciones para cualquier cuenta personal con permiso (admins y, desde el 18 dic 2026,
+// también asesores a quienes se les da "Entrar a Operaciones" en Permisos).
+const tabsOperaciones = (user, liderOper) => { const t = ADMIN_TABS_OPERACIONES.filter(t=>(t.id!=="op_indicadores" || puedeOper(user, "operaciones.indicadores.ver")) && (t.id!=="op_producto" || puedeOper(user, "operaciones.producto.ver", liderOper))); if(!opMasDisponible(user, liderOper)) return t; const m = Math.ceil(t.length/2); return [...t.slice(0,m), { id:"op_mas", icon:"➕", label:"Nueva orden" }, ...t.slice(m)]; };
 const tabsPara = (user, area, liderOper="", juntaLideres=[]) => !puedeUsarAreas(user)
   // Cuenta de tienda (26 nov 2026): elige arriba entre Ventas y Operaciones como las demás cuentas;
   // en Ventas el dock trae sus pestañas (+ Turnos) y en Operaciones solo su pestaña.
-  ? (esCuentaTienda(user) ? (area==="operaciones" ? [{ id:"op_externas", icon:"🧰", label:"Externas · clientes", corto:"Externas" }, ...(opMasDisponible(user, liderOper) ? [{ id:"op_mas", icon:"➕", label:"Nueva orden" }] : []), { id:"op_internas", icon:"📦", label:"Internas · tienda", corto:"Internas" }] : centrarMas([...tabsVentas(user), ...(puede(user, "turnos.ver") ? [{ id:"turnos", icon:"📅", label:"Turnos" }] : [])])) : area==="capacitacion" ? tabsCapacitacion(user) : tabsAsesor(user))
-  : (area==="junta" ? tabsJunta(user, juntaLideres) : area==="operaciones" ? (()=>{ const t = ADMIN_TABS_OPERACIONES.filter(t=>(t.id!=="op_indicadores" || puedeOper(user, "operaciones.indicadores.ver")) && (t.id!=="op_producto" || puedeOper(user, "operaciones.producto.ver", liderOper))); if(!opMasDisponible(user, liderOper)) return t; const m = Math.ceil(t.length/2); return [...t.slice(0,m), { id:"op_mas", icon:"➕", label:"Nueva orden" }, ...t.slice(m)]; })() : area==="ventas" ? tabsVentas(user) : area==="capacitacion" ? tabsCapacitacion(user) : tabsAsistencia(user));
+  ? (esCuentaTienda(user) ? (area==="operaciones" ? [{ id:"op_externas", icon:"🧰", label:"Externas · clientes", corto:"Externas" }, ...(opMasDisponible(user, liderOper) ? [{ id:"op_mas", icon:"➕", label:"Nueva orden" }] : []), { id:"op_internas", icon:"📦", label:"Internas · tienda", corto:"Internas" }] : centrarMas([...tabsVentas(user), ...(puede(user, "turnos.ver") ? [{ id:"turnos", icon:"📅", label:"Turnos" }] : [])])) : area==="capacitacion" ? tabsCapacitacion(user) : area==="operaciones" ? tabsOperaciones(user, liderOper) : tabsAsesor(user))
+  : (area==="junta" ? tabsJunta(user, juntaLideres) : area==="operaciones" ? tabsOperaciones(user, liderOper) : area==="ventas" ? tabsVentas(user) : area==="capacitacion" ? tabsCapacitacion(user) : tabsAsistencia(user));
 
 // ── Vencimiento de contraseña ────────────────────────────────────────────────
 const DIAS_EXPIRACION_PASSWORD = 90;
@@ -1147,7 +1150,7 @@ const AREAS_NAV = [
   // áreas es una fila de botones: ahí se muestra el nombre corto.
   { id:"capacitacion", label:"Escuela OZEN", corto:"Escuela", ic:"book" },
 ];
-const areasPara = (user) => AREAS_NAV.filter(a => user.role==="tienda" ? (a.id==="ventas" || (a.id==="operaciones" && puedeOper(user, "operaciones.ver"))) : user.role==="advisor" ? (a.id==="asistencia" || a.id==="capacitacion") : ((a.id!=="ventas" || puedeUsarVentasArea(user)) && (a.id!=="operaciones" || puedeOper(user, "operaciones.ver"))));
+const areasPara = (user) => AREAS_NAV.filter(a => user.role==="tienda" ? (a.id==="ventas" || (a.id==="operaciones" && puedeOper(user, "operaciones.ver"))) : user.role==="advisor" ? (a.id==="asistencia" || a.id==="capacitacion" || (a.id==="operaciones" && puedeOper(user, "operaciones.ver"))) : ((a.id!=="ventas" || puedeUsarVentasArea(user)) && (a.id!=="operaciones" || puedeOper(user, "operaciones.ver"))));
 // "OZEN Unicentro" → "Unicentro": en la barra y en las etiquetas el prefijo de marca sobra.
 const nombreTiendaCorto = (s) => (s?.name || "").replace(/^OZEN\s+/i, "") || "—";
 const colorTienda = (s) => s?.color || "#6b7280";
@@ -6369,7 +6372,7 @@ function AreaSelector({ user, onChoose, onLogout }) {
   // solo color de acento (Base) — antes cada módulo tenía un color propio fuera de la paleta.
   const modulos = [
     { id:"ventas", icon:<Icon n="receipt" s={24}/>, titulo:"Ventas", desc:ventasSoloLectura(user) ? "Solo para ver — no se puede registrar ni corregir nada" : "Registro de ventas, caja, metas y métricas por tienda", accent:C.gold, mostrar:puedeUsarVentasArea(user) },
-    { id:"operaciones", icon:<Icon n="box" s={24}/>, titulo:"Operaciones", desc:user.role==="visualizador" ? "Solo para ver — órdenes de clientes y solicitudes de las tiendas" : "Órdenes de clientes (arreglos, marcaciones, garantías) y solicitudes de las tiendas", accent:C.gold, mostrar:puedeUsarAreas(user) && puedeOper(user, "operaciones.ver") },
+    { id:"operaciones", icon:<Icon n="box" s={24}/>, titulo:"Operaciones", desc:user.role==="visualizador" ? "Solo para ver — órdenes de clientes y solicitudes de las tiendas" : "Órdenes de clientes (arreglos, marcaciones, garantías) y solicitudes de las tiendas", accent:C.gold, mostrar:(puedeUsarAreas(user) || user.role==="advisor") && puedeOper(user, "operaciones.ver") },
     { id:"asistencia", icon:<Icon n="clock" s={24}/>, titulo:"Registro de Asistencia", desc:user.role==="advisor" ? "Marca tu asistencia, revisa tu historial y tus turnos" : "Panel, registros, turnos, asesores, tiendas e informes", accent:C.gold, mostrar:true },
     { id:"junta", icon:<Icon n="users" s={24}/>, titulo:"La Junta Administrativa", desc:"Equipo, seguimiento semanal y guion de la reunión", accent:C.gold, mostrar:puedeUsarAreas(user) },
     { id:"capacitacion", icon:<Icon n="book" s={24}/>, titulo:"Escuela OZEN", desc:user.role==="visualizador" ? "Progreso del equipo en cada curso" : user.role==="advisor" ? "Tus cursos de inducción y capacitación, con sus quizzes" : "Cursos de inducción y capacitación — y el progreso de cada persona", accent:C.gold, mostrar:true },
@@ -15923,11 +15926,15 @@ function OperOrdenCard({ op, stores, user, users, liderId, abierto, onToggle, on
   // Llegar a "Lista en tienda" después de la fecha máxima es grave: pide el motivo.
   const fechaMax = operFechaMaxima(op);
   const pasaMaximo = siguiente?.id==="lista" && !operGarantiaSinGestion(op) && !!fechaMax && todayStr > fechaMax;
-  const puedeBorrar = op.fecha===todayStr && !op.venta_id && puedeOper(user, "operaciones.externas.borrar", liderId);
+  // Master borra cualquier orden (Santiago, 18 dic 2026); los demás, solo las de hoy sin venta.
+  const esMaster = user?.role==="master";
+  const puedeBorrar = esMaster || (op.fecha===todayStr && !op.venta_id && puedeOper(user, "operaciones.externas.borrar", liderId));
   const borrar = async () => {
     if(!await confirmarEscribiendo(`Esto borra para siempre la orden N° ${op.numero} (${op.cliente_nombre}). No se puede deshacer.\n\nEscribe BORRAR para confirmar.`, "BORRAR")) return;
     setOcupado(true); setMsg("");
-    const { data, error } = await supabase.from("operaciones_externas").delete().eq("id", op.id).eq("fecha", todayStr).select();
+    const { data, error } = esMaster
+      ? await supabase.rpc("operaciones_borrar", { p_tabla:"externas", p_id:op.id }).then(r=>({ data:r.data ? [1] : [], error:r.error }))
+      : await supabase.from("operaciones_externas").delete().eq("id", op.id).eq("fecha", todayStr).select();
     setOcupado(false);
     if(error || !data || !data.length){ setMsg("No se pudo borrar la orden. Solo se pueden borrar las órdenes creadas hoy y sin venta."); sonidoError(); return; }
     if(onBorrada) onBorrada(op.id); else onRecargar();
@@ -16489,7 +16496,7 @@ function OperNuevaSolicitud({ user, users, stores, onCreada, onCancelar, isMobil
 
 // Una solicitud en la lista: resumen, y al tocarla el detalle con las acciones (según permisos) y
 // el historial de movimientos.
-function OperSolicitudCard({ s, stores, user, users, liderId, abierto, onToggle, onCambio, onRecargar, quienId, setQuienId, isMobile }) {
+function OperSolicitudCard({ s, stores, user, users, liderId, abierto, onToggle, onCambio, onRecargar, onBorrada, quienId, setQuienId, isMobile }) {
   const [modo, setModo] = useState(null); // null | "en_gestion" | "completada" | "rechazada"
   const [texto, setTexto] = useState("");
   const [ocupado, setOcupado] = useState(false);
@@ -16525,11 +16532,20 @@ function OperSolicitudCard({ s, stores, user, users, liderId, abierto, onToggle,
     </div>
   );
   const tipoIc = OPER_TIPOS_INT.find(t=>t.value===s.tipo)?.ic || "note";
+  const esMaster = user?.role==="master";
+  const borrar = async () => {
+    if(!await confirmarEscribiendo(`Esto borra para siempre la solicitud${s.numero ? ` N° ${s.numero}` : ""}: "${(s.descripcion||"").slice(0,60)}". No se puede deshacer.\n\nEscribe BORRAR para confirmar.`, "BORRAR")) return;
+    setOcupado(true); setMsg("");
+    const { data, error } = await supabase.rpc("operaciones_borrar", { p_tabla:"internas", p_id:s.id });
+    setOcupado(false);
+    if(error || !data){ setMsg("No se pudo borrar la solicitud."); sonidoError(); return; }
+    if(onBorrada) onBorrada(s.id); else onRecargar();
+  };
   return (
     <Card p="0" glow={abierto} style={{ marginBottom:10, overflow:"hidden" }}>
       <div onClick={onToggle} className="ozen-fila-venta" style={{ display:"flex", alignItems:isMobile?"flex-start":"center", gap:isMobile?10:16, padding:isMobile?"12px 14px":"13px 18px", cursor:"pointer", flexDirection:isMobile?"column":"row" }}>
         <div style={{ display:"flex", alignItems:"center", gap:10, flexShrink:0, flexWrap:"wrap", minWidth:isMobile?0:250 }}>
-          <span style={{ color:C.gold, display:"inline-flex" }}><Icon n={tipoIc} s={17}/></span>
+          {s.numero ? <span style={{ fontFamily:font.mono, fontSize:15, fontWeight:700, color:C.text, minWidth:28 }}>{s.numero}</span> : <span style={{ color:C.gold, display:"inline-flex" }}><Icon n={tipoIc} s={17}/></span>}
           <Badge color={C.gold} sm>{operTipoIntLabel(s.tipo)}</Badge>
           <OperTiendaInt s={s} stores={stores} sm/>
         </div>
@@ -16582,6 +16598,7 @@ function OperSolicitudCard({ s, stores, user, users, liderId, abierto, onToggle,
               </div>
             </div>
           )}
+          {esMaster && <div style={{ marginTop:10 }}><Btn sm variant="ghost" onClick={borrar} disabled={ocupado} style={{ color:C.red }}><Icon n="x" s={14}/>Borrar solicitud</Btn></div>}
           {msg && <div style={{ fontFamily:font.body, fontSize:13, color:C.red, background:C.redDim, borderRadius:8, padding:"9px 12px", marginTop:12 }}>{msg}</div>}
           <OperMovimientos historial={s.historial} texto={(h)=>operTextoMovInt(h)}/>
         </div>
@@ -16633,7 +16650,7 @@ function OperacionesInternasScreen({ user, users, stores, ops, sols, setSols, on
     return (s) => {
       if(tiposF.length && !tiposF.includes(s.tipo)) return false;
       if(tiendasF.length && !tiendasF.includes(s.tienda_id)) return false;
-      if(texto && !sinTildes(`${s.descripcion} ${s.reportado_por_nombre||""} ${s.respuesta||""}`).includes(texto)) return false;
+      if(texto && !sinTildes(`${s.numero||""} ${s.descripcion} ${s.reportado_por_nombre||""} ${s.respuesta||""}`).includes(texto)) return false;
       return true;
     };
   }, [tiposF, tiendasF, q]);
@@ -16680,7 +16697,7 @@ function OperacionesInternasScreen({ user, users, stores, ops, sols, setSols, on
           ? <OperTablero columnas={columnasInt} onAbrir={abrirDesdeTablero} isMobile={isMobile} render={(x)=>(
               <div style={{ fontFamily:font.body }}>
                 <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", gap:6 }}>
-                  <span style={{ display:"inline-flex", alignItems:"center", gap:6, fontSize:12, fontWeight:700, color:C.textSub }}><Icon n={OPER_TIPOS_INT.find(t=>t.value===x.tipo)?.ic||"note"} s={13}/>{operTipoIntLabel(x.tipo)}</span>
+                  <span style={{ display:"inline-flex", alignItems:"center", gap:6, fontSize:12, fontWeight:700, color:C.textSub }}>{x.numero && <strong style={{ fontFamily:font.mono, fontSize:13, color:C.text }}>{x.numero}</strong>}<Icon n={OPER_TIPOS_INT.find(t=>t.value===x.tipo)?.ic||"note"} s={13}/>{operTipoIntLabel(x.tipo)}</span>
                   {operIntAtrasada(x) && <Badge color={C.red} sm>Atrasada</Badge>}
                 </div>
                 <div style={{ fontSize:12.5, color:C.text, marginTop:4, display:"-webkit-box", WebkitLineClamp:2, WebkitBoxOrient:"vertical", overflow:"hidden" }}>{x.descripcion}</div>
@@ -16692,7 +16709,7 @@ function OperacionesInternasScreen({ user, users, stores, ops, sols, setSols, on
           : filtradas.slice(0, limite).map(s=>(
               <div key={s.id} id={`oper-${s.id}`}><OperSolicitudCard s={s} stores={stores} user={user} users={users} liderId={liderId} isMobile={isMobile}
                 abierto={abiertoId===s.id} onToggle={()=>setAbiertoId(prev=>prev===s.id?null:s.id)}
-                onCambio={(fila)=>setSols(prev=>prev.map(x=>x.id===fila.id?fila:x))} onRecargar={()=>onCargar()}
+                onCambio={(fila)=>setSols(prev=>prev.map(x=>x.id===fila.id?fila:x))} onRecargar={()=>onCargar()} onBorrada={(id)=>{ setSols(prev=>prev.filter(x=>x.id!==id)); setAbiertoId(null); }}
                 quienId={quienId} setQuienId={setQuienId}/></div>
             ))}
       {vista==="lista" && filtradas.length>limite && <div style={{ textAlign:"center", marginTop:6 }}><Btn sm variant="ghost" onClick={()=>setLimite(l=>l+40)}>Ver más ({filtradas.length-limite})</Btn></div>}
@@ -17097,7 +17114,7 @@ const operItemsCampana = (ops, stores, onIr) => {
 };
 const operItemsCampanaInt = (sols, stores, onIr) => (sols||[]).filter(operIntAtrasada).map(s=>{
   const d = diasHabilesEntre(operFechaCol(s.estado_desde), todayStr);
-  return { key:`int-${s.id}`, titulo:`${operTipoIntLabel(s.tipo)} · ${s.tienda_id==="global" ? "Global" : nombreTiendaCorto(stores[s.tienda_id])}`, sub:(s.descripcion||"").slice(0,90), badge:{ color:C.red, label:`${OPER_ESTADOS_INT[s.estado]?.label||s.estado} · ${d} días háb.` }, urgente:true, onClick:onIr ? ()=>onIr("int", s.id) : undefined };
+  return { key:`int-${s.id}`, titulo:`${s.numero ? `N° ${s.numero} · ` : ""}${operTipoIntLabel(s.tipo)} · ${s.tienda_id==="global" ? "Global" : nombreTiendaCorto(stores[s.tienda_id])}`, sub:(s.descripcion||"").slice(0,90), badge:{ color:C.red, label:`${OPER_ESTADOS_INT[s.estado]?.label||s.estado} · ${d} días háb.` }, urgente:true, onClick:onIr ? ()=>onIr("int", s.id) : undefined };
 });
 // Cuando se llega desde la campana: abre esa orden/solicitud y la trae a la vista.
 const useOperFoco = (foco, tipo, onFocoUsado, abrir) => {
@@ -18060,7 +18077,7 @@ export default function App() {
           .select("id,numero,tipo,tienda_id,tienda_origen_id,cliente_nombre,cliente_telefono,etapa,fecha,fecha_estimada_entrega,reprogramada,lista_en")
           .not("etapa","in","(entregada,cancelada)").limit(1000),
         esCuentaTienda(user) ? Promise.resolve({ data:[] })
-          : supabase.from("operaciones_internas").select("id,tipo,tienda_id,descripcion,estado,estado_desde").in("estado",["nueva","en_gestion"]).limit(1000),
+          : supabase.from("operaciones_internas").select("id,numero,tipo,tienda_id,descripcion,estado,estado_desde").in("estado",["nueva","en_gestion"]).limit(1000),
       ]);
       if(!error && data) setOpCampana(data);
       if(!ri.error && ri.data) setOpCampanaInt(ri.data);
@@ -18523,6 +18540,12 @@ export default function App() {
       // Administrar — la cuenta de tienda ve quién tiene turno sin poder cambiar nada.
       if(tab==="turnos")    return <TurnosScreen users={users} setUsers={setUsers} stores={stores} setStores={setStores} turnosGlobales={turnosGlobales} setTurnosGlobales={setTurnosGlobales} asignaciones={turnosAsignaciones} setAsignaciones={setTurnosAsignaciones} turnosHorarios={turnosHorarios} setTurnosHorarios={setTurnosHorarios} puedeGestionar={false} userName={user.name}/>;
     } else {
+      if(area==="operaciones"){
+        if(tab==="op_externas" && puedeOper(user, "operaciones.ver")) return <OperacionesExternasScreen {...propsOperaciones}/>;
+        if(tab==="op_internas" && puedeOper(user, "operaciones.ver")) return <OperacionesInternasScreen {...propsOperaciones}/>;
+        if(tab==="op_indicadores" && puedeOper(user, "operaciones.indicadores.ver")) return <OperacionesIndicadoresScreen {...propsOperaciones}/>;
+        if(tab==="op_producto" && puedeOper(user, "operaciones.producto.ver", liderOper)) return <OperacionesProductoScreen {...propsOperaciones}/>;
+      }
       if(tab==="checkin")  return <CheckInScreen user={user} records={records} onRecord={addRecord} onRefresh={refreshUserRecords} onRecordUpdated={onRecordUpdatedAdmin} stores={stores} asignaciones={turnosAsignaciones} turnosHorarios={turnosHorarios}/>;
       if(tab==="history")  return <HistoryScreen user={user} records={records} stores={stores} onRecordUpdated={onRecordUpdatedAdmin} turnosHorarios={turnosHorarios} turnosAsignaciones={turnosAsignaciones}/>;
       if(tab==="schedule") return <TurnosScreen users={users} setUsers={setUsers} stores={stores} setStores={setStores} turnosGlobales={turnosGlobales} setTurnosGlobales={setTurnosGlobales} asignaciones={turnosAsignaciones} setAsignaciones={setTurnosAsignaciones} turnosHorarios={turnosHorarios} setTurnosHorarios={setTurnosHorarios} puedeGestionar={false} userName={user.name}/>;
