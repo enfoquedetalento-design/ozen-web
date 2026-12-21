@@ -9825,6 +9825,17 @@ const calcularCierresFlexipago = (ventas, ventasItems, ventasAbonos) => {
 // siguen abiertos — eso es plata que sí entró a caja ese día (por eso "Ingreso del día" en Caja sí
 // la incluye), pero todavía no es una venta: la venta completa solo cuenta el día que se termina
 // de pagar.
+// Venta de producto que una venta normal aporta el día de SU fecha original, sin el excedente de
+// Notacrédito: ese excedente ya se cuenta aparte, el día de la Notacrédito, por su registro en
+// ventas_ajustes. Es la misma regla de "recorte" que usa Métricas (recortePorVenta). Antes "Meta de
+// hoy" y la guirnalda de Navidad sumaban el renglón del excedente (por su fecha_item) Y además el
+// ajuste → cada Notacrédito con excedente contaba doble (Chipichape 21 dic: $49.000 se veían $98.000).
+const productoNetoSinExcedente = (v, ventasItems) => {
+  const neto = ventasItems.filter(i=>i.venta_id===v.id && i.tipo==="producto").reduce((s,i)=>s+Number(i.valor||0)-Number(i.descuento||0),0);
+  const recorte = Math.max(0, Number(v.total) - Number(v.valor_original ?? v.total));
+  return neto - Math.min(recorte, Math.max(0, neto));
+};
+
 const calcularMetaHoyTienda = (tiendaId, fecha, ventas, ventasItems, ventasAbonos, ventasAjustes, metas) => {
   const diaNum = Number(fecha.slice(8,10));
   const mesKey = fecha.slice(0,7);
@@ -9832,15 +9843,7 @@ const calcularMetaHoyTienda = (tiendaId, fecha, ventas, ventasItems, ventasAbono
   const cierresFlexipagoTodos = calcularCierresFlexipago(ventas, ventasItems, ventasAbonos);
   const cierresDia = cierresFlexipagoTodos.filter(c=>c.tiendaId===tiendaId && c.fechaCierre===fecha).reduce((s,c)=>s+c.valorNeto,0);
   const ajustesDia = (ventasAjustes||[]).filter(aj=>aj.fecha===fecha && !aj.es_correccion_error && ventas.find(v=>v.id===aj.venta_id)?.tienda_id===tiendaId).reduce((s,aj)=>s+Number(aj.diferencia||0),0);
-  const ventasIdsTienda = new Set(ventas.filter(v=>v.tienda_id===tiendaId && !v.es_flexipago).map(v=>v.id));
-  const vendidoProducto = ventasItems.filter(i=>{
-    if(i.tipo!=="producto" || !ventasIdsTienda.has(i.venta_id)) return false;
-    const v = ventas.find(vv=>vv.id===i.venta_id);
-    if(!v) return false;
-    const esExcedente = i.es_original===false && !!i.fecha_item;
-    const fechaEfectiva = esExcedente ? i.fecha_item : v.fecha;
-    return fechaEfectiva===fecha;
-  }).reduce((s,i)=>s+Number(i.valor||0)-Number(i.descuento||0),0);
+  const vendidoProducto = ventas.filter(v=>v.tienda_id===tiendaId && !v.es_flexipago && v.fecha===fecha).reduce((s,v)=>s+productoNetoSinExcedente(v, ventasItems),0);
   const vendido = vendidoProducto + cierresDia + ajustesDia;
   const falta = Math.max(0, meta - vendido);
   return { meta, vendido, falta };
@@ -9857,11 +9860,10 @@ const calcularMetaMesTienda = (tiendaId, mesKey, ventas, ventasItems, ventasAbon
   const ventasTienda = new Map(ventas.filter(v=>v.tienda_id===tiendaId).map(v=>[v.id,v]));
   const cierres = calcularCierresFlexipago(ventas, ventasItems, ventasAbonos).filter(c=>c.tiendaId===tiendaId && enMes(c.fechaCierre)).reduce((s,c)=>s+c.valorNeto,0);
   const ajustes = (ventasAjustes||[]).filter(aj=>enMes(aj.fecha) && !aj.es_correccion_error && ventasTienda.has(aj.venta_id)).reduce((s,aj)=>s+Number(aj.diferencia||0),0);
-  const producto = ventasItems.filter(i=>{
-    if(i.tipo!=="producto") return false;
-    const v = ventasTienda.get(i.venta_id); if(!v || v.es_flexipago) return false;
-    return enMes(i.es_original===false && i.fecha_item ? i.fecha_item : v.fecha);
-  }).reduce((s,i)=>s+Number(i.valor||0)-Number(i.descuento||0),0);
+  const ventasMesProd = [...ventasTienda.values()].filter(v=>!v.es_flexipago && enMes(v.fecha));
+  const idsMes = new Set(ventasMesProd.map(v=>v.id));
+  const itemsMes = ventasItems.filter(i=>idsMes.has(i.venta_id));
+  const producto = ventasMesProd.reduce((s,v)=>s+productoNetoSinExcedente(v, itemsMes),0);
   const vendido = producto + cierres + ajustes;
   return { meta, vendido, pct: vendido/meta*100 };
 };

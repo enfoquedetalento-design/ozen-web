@@ -1470,3 +1470,5 @@ pero si "Marcar como realizada" cuenta a tiempo, ¿para qué se vencen?
   de ambientes arriba) antes de pasar a `main`. No saltarse este paso.
 
 - **Meta asesores: el DNR cuenta como día de tienda (21 dic 2026).** Antes solo el Descanso contaba; el DNR restaba como el DR. Ahora `turnoCuentaComoDiaTienda` trata Descanso y DNR (id "dnr" o nombre DNR/no remunerado) igual: se suman a la tienda donde más trabajó y no aparecen como novedad. DR, vacaciones, incapacidad y cumpleaños siguen restando. Metas ya guardadas no cambian solas: hay que darle "Traer de la malla" + Guardar.
+
+- **Meta de hoy contaba doble las Notacrédito con excedente (arreglado 21 dic 2026).** `calcularMetaHoyTienda` y `calcularMetaMesTienda` (guirnalda Navidad) sumaban el renglón del excedente (por su fecha_item) y además el ajuste. Ahora usan `productoNetoSinExcedente` (misma regla de recorte que Métricas): la venta original cuenta en su fecha sin el excedente, y el excedente solo por el ajuste en la fecha de la Notacrédito. Métricas, Top asesores, Reto y Consultas ya estaban bien.
