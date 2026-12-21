@@ -653,12 +653,65 @@ const Field = ({ label, value, onChange, type="text", placeholder, options, disa
   </div>
 );
 
+// ── Nubes y menús flotantes siempre dentro de la pantalla (dic 2026, pedido de Santiago) ─────────
+// Toda nube o menú que se abre encima del contenido (ⓘ, «en turno», campana, cuenta, filtros…) pasa
+// por aquí: si se sale por un lado se corre hacia adentro; si no cabe abajo se abre hacia arriba (o
+// se achica con su propia barra); y si un contenedor con scroll la recorta, sale por encima de todo
+// (position:fixed) en el mismo lugar. Se recalcula al girar el celular, al hacer scroll y si su
+// contenido cambia de tamaño. Usa `translate` (no `transform`) para no pelear con las animaciones.
+const MARGEN_PANTALLA = 8;
+const recortaA = (el) => { for(let n = el.parentElement; n && n !== document.body && n !== document.documentElement; n = n.parentElement){ const cs = getComputedStyle(n); if(/(hidden|auto|scroll|clip)/.test(cs.overflowX + cs.overflowY)) return n; } return null; };
+const ajustarEnPantalla = (el) => {
+  if(!el || !el.isConnected) return;
+  const M = MARGEN_PANTALLA, vw = window.innerWidth, vh = window.innerHeight;
+  if(el.__ozenOrig === undefined) el.__ozenOrig = el.style.cssText;
+  el.style.cssText = el.__ozenOrig;
+  const ancla = el.__ozenAncla || (el.__ozenAncla = el.offsetParent || el.parentElement);
+  let r = el.getBoundingClientRect();
+  // ¿Lo recorta algún contenedor con scroll o con overflow escondido? → sale por encima (fixed).
+  let recortado = false;
+  for(let n = recortaA(el); n; n = recortaA(n)){ const c = n.getBoundingClientRect(); if(r.left < c.left - 1 || r.right > c.right + 1 || r.top < c.top - 1 || r.bottom > c.bottom + 1){ recortado = true; break; } }
+  if(recortado){
+    const w = el.offsetWidth;
+    Object.assign(el.style, { position:"fixed", left:`${r.left}px`, top:`${r.top}px`, right:"auto", bottom:"auto", width:`${w}px`, margin:"0" });
+    // Si algún contenedor tiene transform, "fixed" se mide contra él: se corrige con la diferencia.
+    const r2 = el.getBoundingClientRect();
+    if(Math.abs(r2.left - r.left) > 0.5 || Math.abs(r2.top - r.top) > 0.5){ el.style.left = `${2*r.left - r2.left}px`; el.style.top = `${2*r.top - r2.top}px`; }
+    r = el.getBoundingClientRect();
+  }
+  let dx = 0, dy = 0;
+  if(r.width > vw - 2*M){ el.style.width = `${vw - 2*M}px`; r = el.getBoundingClientRect(); }
+  if(r.right > vw - M) dx = vw - M - r.right;
+  if(r.left + dx < M) dx = M - r.left;
+  if(r.bottom > vh - M){
+    const a = ancla && ancla.getBoundingClientRect ? ancla.getBoundingClientRect() : null;
+    const arriba = a ? a.top - 6 - r.height : -1;
+    if(arriba >= M) dy = arriba - r.top;
+    else { el.style.maxHeight = `${Math.max(140, vh - M - r.top)}px`; el.style.overflowY = "auto"; }
+  }
+  el.style.translate = (dx || dy) ? `${Math.round(dx)}px ${Math.round(dy)}px` : "";
+};
+function useEnPantalla(){
+  const [el, setEl] = useState(null);
+  useLayoutEffect(()=>{
+    if(!el) return;
+    let raf = 0;
+    const ajustar = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(()=>ajustarEnPantalla(el)); };
+    ajustarEnPantalla(el);
+    window.addEventListener("resize", ajustar); window.addEventListener("scroll", ajustar, true);
+    let ro = null; try { ro = new ResizeObserver(ajustar); ro.observe(el); } catch { /* sin ResizeObserver */ }
+    return ()=>{ cancelAnimationFrame(raf); window.removeEventListener("resize", ajustar); window.removeEventListener("scroll", ajustar, true); ro?.disconnect(); };
+  }, [el]);
+  return setEl;
+}
+
 // Texto que aparece al pasar el mouse (o al tocar, en celular) sobre una etiqueta — para
 // explicaciones cortas (IDC, MDA) o avisos largos (términos del Flexipago) sin ocupar espacio fijo.
 // clickOnly: en algunos dispositivos el hover titila o la nube sale cortada — con clickOnly
 // se abre/cierra solo al dar clic, sin depender del hover.
 const HoverTooltip = ({ label, labelStyle={}, width=280, align="left", clickOnly=false, bloque=false, children }) => {
   const [show, setShow] = useState(false);
+  const enPantalla = useEnPantalla();
   // `bloque`: el disparador ocupa todo el ancho disponible (para filas que deben estirarse).
   return (
     <span style={{ position:"relative", display:bloque?"block":"inline-block" }}>
@@ -675,7 +728,7 @@ const HoverTooltip = ({ label, labelStyle={}, width=280, align="left", clickOnly
         <div onClick={()=>setShow(false)} style={{ position:"fixed", inset:0, zIndex:79 }}/>
       )}
       {show && (
-        <div style={{ position:"absolute", zIndex:80, top:"130%", [align]:0, width, maxWidth:"80vw", background:C.dark, border:`1px solid ${C.border}`, borderRadius:8, padding:"10px 12px", boxShadow:"0 6px 24px rgba(0,0,0,0.5)", textAlign:"left" }}>
+        <div ref={enPantalla} style={{ position:"absolute", zIndex:80, top:"130%", [align]:0, width, maxWidth:"calc(100vw - 16px)", boxSizing:"border-box", background:C.dark, border:`1px solid ${C.border}`, borderRadius:8, padding:"10px 12px", boxShadow:"0 6px 24px rgba(0,0,0,0.5)", textAlign:"left" }}>
           {children}
         </div>
       )}
@@ -809,6 +862,7 @@ const EnTurnoIndicator = ({ records, stores, isMobile, compacto }) => {
 // por medio, esté donde esté.
 const ComentarioRegistro = ({ registro, editable, onGuardado }) => {
   const [show, setShow] = useState(false);
+  const enPantalla = useEnPantalla();
   const [popLeft, setPopLeft] = useState(0);
   const iconRef = useRef(null);
   const [valor, setValor] = useState(registro?.comentario || "");
@@ -852,7 +906,7 @@ const ComentarioRegistro = ({ registro, editable, onGuardado }) => {
       {show && (
         <>
           <div onClick={()=>setShow(false)} style={{ position:"fixed", inset:0, zIndex:90 }}/>
-          <div style={{
+          <div ref={enPantalla} style={{
             position:"absolute", top:"calc(100% + 6px)", left:popLeft, zIndex:91, width:POPUP_W, maxWidth:"90vw",
             background:C.dark, border:`1px solid ${C.border}`, borderRadius:8, padding:"10px 12px",
             boxShadow:"0 6px 24px rgba(0,0,0,0.5)", boxSizing:"border-box",
@@ -1195,11 +1249,12 @@ const EtiquetaTienda = ({ store, sm }) => {
 
 // Menú flotante (tienda, cuenta). Un clic fuera lo cierra.
 function MenuFlotante({ abierto, onCerrar, children, align="right", width=250, top=46 }) {
+  const enPantalla = useEnPantalla();
   if(!abierto) return null;
   return (
     <>
       <div onClick={onCerrar} style={{ position:"fixed", inset:0, zIndex:90 }}/>
-      <div className="ozen-menu-pop" style={{ position:"absolute", top, [align]:0, width, background:"#fff", border:`1px solid ${C.border}`, borderRadius:12, boxShadow:"0 20px 40px -18px rgba(26,59,82,0.45)", padding:6, zIndex:91 }}>{children}</div>
+      <div ref={enPantalla} className="ozen-menu-pop" style={{ position:"absolute", top, [align]:0, width, maxWidth:"calc(100vw - 16px)", boxSizing:"border-box", background:"#fff", border:`1px solid ${C.border}`, borderRadius:12, boxShadow:"0 20px 40px -18px rgba(26,59,82,0.45)", padding:6, zIndex:91 }}>{children}</div>
     </>
   );
 }
@@ -5355,6 +5410,7 @@ function CheckWhatsApp({ auto, final, vencida, onAuto, onFinal, tituloAuto, titu
     return () => document.removeEventListener("pointerdown", cerrar);
   }, [menu]);
   const color = final ? C.green : vencida ? C.amber : auto ? AZUL_CHULO : C.textMuted;
+  const enPantalla = useEnPantalla();
   const tocar = () => { if (onAuto && onFinal) setMenu(m=>!m); else if (onFinal) onFinal(); else if (onAuto) onAuto(); };
   const activo = !!(onAuto || onFinal);
   const titulo = onAuto && onFinal ? "Elegir: ✓ ya la hizo o ✓✓ check final" : onFinal ? tituloFinal : onAuto ? tituloAuto : (final ? tituloFinal : auto ? tituloAuto : tituloFinal);
@@ -5370,7 +5426,7 @@ function CheckWhatsApp({ auto, final, vencida, onAuto, onFinal, tituloAuto, titu
         {final ? "✓✓" : vencida ? "✕" : auto ? "✓" : ""}
       </button>
       {menu && (
-        <span style={{ position:"absolute", top:size+6, left:0, zIndex:40, background:"#fff", border:`1px solid ${C.border}`, borderRadius:10, padding:4, boxShadow:"0 12px 30px -10px rgba(26,59,82,0.35)", display:"grid", gap:2, minWidth:230 }}>
+        <span ref={enPantalla} style={{ position:"absolute", top:size+6, left:0, zIndex:40, background:"#fff", border:`1px solid ${C.border}`, borderRadius:10, padding:4, boxShadow:"0 12px 30px -10px rgba(26,59,82,0.35)", display:"grid", gap:2, minWidth:230 }}>
           {opcion("✓", AZUL_CHULO, auto ? "Quitar ✓ (ya la hizo)" : "Ya la hizo (autorreporte)", onAuto)}
           {opcion("✓✓", C.green, final ? "Quitar el check final" : "Check final (cuenta)", onFinal)}
         </span>
@@ -9429,6 +9485,7 @@ const LvNum = ({ n }) => n>0 ? <span style={{ background:C.goldDark, color:C.tin
 
 // Ficha con listita desplegable (se cierra tocando afuera o con Esc).
 function LvFicha({ label, n, icono, children, ancho=250, estilo }) {
+  const enPantalla = useEnPantalla();
   const [abierta, setAbierta] = useState(false);
   const [aDerecha, setADerecha] = useState(false);
   const ref = useRef(null);
@@ -9447,7 +9504,7 @@ function LvFicha({ label, n, icono, children, ancho=250, estilo }) {
     <span ref={ref} style={{ position:"relative", display:"inline-flex" }}>
       <button onClick={abrir} style={{ ...lvChipEstilo(n>0 || abierta), ...(estilo||{}) }}>{icono}{label}<LvNum n={n}/><Icon n="down" s={12} sw={2.2} style={{ opacity:0.6, transform:abierta?"rotate(180deg)":"none", transition:"transform .2s" }}/></button>
       {abierta && (
-        <div style={{ position:"absolute", top:"calc(100% + 6px)", ...(aDerecha ? { right:0 } : { left:0 }), zIndex:30, width:ancho, maxWidth:"calc(100vw - 16px)", maxHeight:380, overflowY:"auto", background:"#fff", border:`1px solid ${C.border}`, borderRadius:14, boxShadow:"0 14px 40px rgba(26,59,82,0.16)", padding:12 }}>
+        <div ref={enPantalla} style={{ position:"absolute", top:"calc(100% + 6px)", ...(aDerecha ? { right:0 } : { left:0 }), zIndex:30, width:ancho, maxWidth:"calc(100vw - 16px)", maxHeight:380, overflowY:"auto", background:"#fff", border:`1px solid ${C.border}`, borderRadius:14, boxShadow:"0 14px 40px rgba(26,59,82,0.16)", padding:12 }}>
           {children}
         </div>
       )}
@@ -17419,6 +17476,7 @@ function OperacionesIndicadoresScreen({ stores, isMobile, embebido }) {
 // ══════════════════════════════════════════════════════════════════════════════
 function CampanaAvisos({ grupos, titulo="Avisos" }) {
   const [abierta, setAbierta] = useState(false);
+  const enPantalla = useEnPantalla();
   const conItems = (grupos||[]).filter(g=>g.items && g.items.length);
   const total = conItems.reduce((a,g)=>a+g.items.length,0);
   if(!total) return null;
@@ -17433,7 +17491,7 @@ function CampanaAvisos({ grupos, titulo="Avisos" }) {
       {abierta && (
         <>
           <div onClick={()=>setAbierta(false)} style={{ position:"fixed", inset:0, zIndex:90 }}/>
-          <div style={{ position:"absolute", zIndex:91, top:"120%", right:0, width:340, maxWidth:"88vw", maxHeight:420, overflowY:"auto", background:C.dark, border:`1px solid ${C.border}`, borderRadius:10, boxShadow:"0 10px 30px rgba(0,0,0,0.25)", padding:8 }}>
+          <div ref={enPantalla} style={{ position:"absolute", zIndex:91, top:"120%", right:0, width:340, maxWidth:"calc(100vw - 16px)", boxSizing:"border-box", maxHeight:420, overflowY:"auto", background:C.dark, border:`1px solid ${C.border}`, borderRadius:10, boxShadow:"0 10px 30px rgba(0,0,0,0.25)", padding:8 }}>
             {conItems.map((g,gi)=>(
               <div key={gi} style={{ marginTop:gi?10:0 }}>
                 <div style={{ fontFamily:font.body, fontSize:11.5, fontWeight:700, color:C.goldLight, padding:"4px 6px 8px", textTransform:"uppercase", letterSpacing:"0.04em" }}>{g.titulo} · {g.items.length}</div>
@@ -17787,6 +17845,7 @@ const prodTraer = async () => {
 
 // Selector con buscador (el Codex tiene listas largas: ~190 motivos, ~70 modelos).
 function ProdSelect({ label, req, opciones, value, onChange, disabled }) {
+  const enPantalla = useEnPantalla();
   const [abierto, setAbierto] = useState(false);
   const [q, setQ] = useState("");
   const actual = opciones.find(o=>String(o.value)===String(value));
@@ -17802,7 +17861,7 @@ function ProdSelect({ label, req, opciones, value, onChange, disabled }) {
         placeholder={actual ? actual.label : "Escribe para buscar…"}
         style={{ width:"100%", boxSizing:"border-box", background:C.surfaceAlt, border:`1px solid ${abierto?C.gold:C.border}`, borderRadius:7, padding:"9px 11px", color:C.text, fontSize:13, fontFamily:font.body, outline:"none" }}/>
       {abierto && (
-        <div style={{ position:"absolute", zIndex:60, top:"100%", left:0, right:0, marginTop:3, maxHeight:260, overflowY:"auto", background:"#fff", border:`1px solid ${C.border}`, borderRadius:9, boxShadow:"0 8px 24px rgba(26,59,82,0.16)" }}>
+        <div ref={enPantalla} style={{ position:"absolute", zIndex:60, top:"100%", left:0, right:0, marginTop:3, maxHeight:260, overflowY:"auto", background:"#fff", border:`1px solid ${C.border}`, borderRadius:9, boxShadow:"0 8px 24px rgba(26,59,82,0.16)" }}>
           {visibles.length===0 && <div style={{ padding:"10px 12px", fontFamily:font.body, fontSize:12.5, color:C.textMuted }}>No hay opciones con "{q}". Se agregan en la pestaña Codex.</div>}
           {visibles.map(o=>(
             <div key={o.value} onMouseDown={e=>{ e.preventDefault(); onChange(o.value); setAbierto(false); }}
