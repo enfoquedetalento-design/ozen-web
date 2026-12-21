@@ -15119,8 +15119,9 @@ function SugerenciasFlotante({ user, donde, isMobile, bottom }) {
       setEnviado(true); setTexto(""); quitarCaptura(); setMias(null);
       if (esBandeja) contarNuevas();
     } catch (e) {
-      const m = e?.message || "";
-      setError(`No se pudo enviar, intenta de nuevo.${esBandeja && /relation|bucket|not found|schema cache/i.test(m) ? " Falta correr sql/sugerencias.sql en Supabase." : ""}`);
+      const m = e?.message || e?.error || String(e || "");
+      console.error("Sugerencias: no se pudo enviar", e);
+      setError(`No se pudo enviar, intenta de nuevo.${esBandeja && /relation|bucket|not found|schema cache/i.test(m) ? " Falta correr sql/sugerencias.sql en Supabase." : ""} (${String(m).slice(0, 140)})`);
     }
     setEnviando(false);
   };
