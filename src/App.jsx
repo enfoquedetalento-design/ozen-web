@@ -14988,6 +14988,242 @@ function CapsulaPanel({ cap, user, datos, setAperturas, setRespuestas, onCerrar,
 // cerebro (🧠) sobre un círculo amarillo con una chispa que titila siempre, pastilla verde agua con la
 // palabra "Cápsula", y un tambaleo cada tanto mientras no se responde. Respondida: "Lista ✓";
 // con resultado: "🏆 Top". Con "reducir movimiento" queda quieta.
+// ── Sugerencias: botón flotante para reportar errores, ideas o dudas (dic 2026) ─────────────────
+// Todos los roles pueden enviar; solo Master ve la bandeja (tabla `sugerencias`, ver
+// sql/sugerencias.sql). NO se carga al abrir la app (no pesa en la descarga diaria): la bandeja y
+// "Mis envíos" se piden solo cuando se abren, y Master solo cuenta cuántas hay nuevas (una consulta
+// de unos bytes, al entrar y cada 5 min con la pestaña visible). La captura es opcional y se
+// comprime a JPG antes de subirla. Sin notificación push (no ha funcionado en los equipos): el
+// aviso es el número rojo sobre el botón.
+registrarPermisos({ grupo:"sugerencias", label:"Sugerencias", ic:"note", permisos:[
+  { id:"sugerencias.enviar", label:"Enviar una sugerencia, idea o error (botón flotante)", r:{ master:1, admin:1, admin_finanzas:1, admin_turnos:1, visualizador:1, advisor:1, tienda:1 } },
+  { id:"sugerencias.bandeja", label:"Ver la bandeja de sugerencias y responderlas", r:{ master:1 } },
+]});
+const SUG_TIPOS = [["error","Algo falló",C.red,"¿Qué pasó y dónde?"],["idea","Una idea",C.blue,"¿Qué mejorarías?"],["duda","Una duda",C.amber,"¿Qué no te quedó claro?"]];
+const SUG_ESTADOS = { nueva:["Nueva",C.blue], en_revision:["En revisión",C.amber], resuelta:["Resuelta",C.green], descartada:["Descartada",C.textMuted] };
+const sugTipo = (t) => SUG_TIPOS.find(x=>x[0]===t) || SUG_TIPOS[0];
+const sugFecha = (iso) => iso ? new Date(iso).toLocaleString("es-CO",{ day:"numeric", month:"short", hour:"2-digit", minute:"2-digit" }) : "";
+const sugComprimir = (file) => new Promise((ok, ko) => {
+  const img = new Image(), url = URL.createObjectURL(file);
+  img.onload = () => {
+    const k = Math.min(1, 1280/Math.max(img.width, img.height)), c = document.createElement("canvas");
+    c.width = Math.round(img.width*k); c.height = Math.round(img.height*k);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+    c.toBlob(b => b ? ok(b) : ko(new Error("No se pudo leer la imagen")), "image/jpeg", 0.72);
+  };
+  img.onerror = () => { URL.revokeObjectURL(url); ko(new Error("No se pudo leer la imagen")); };
+  img.src = url;
+});
+const SugIconoChat = ({ s=22 }) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M8.5 9.5h7M8.5 12.5h4"/></svg>;
+
+function SugTarjeta({ s, onEstado }) {
+  const [resp, setResp] = useState(s.respuesta || "");
+  const [t, color] = [sugTipo(s.tipo), SUG_ESTADOS[s.estado]?.[1] || C.textMuted];
+  const cerrada = s.estado==="resuelta" || s.estado==="descartada";
+  const boton = (txt, estado, variant="ghost") => <Btn sm variant={variant} onClick={()=>onEstado(s, estado, resp.trim())}>{txt}</Btn>;
+  return (
+    <div style={{ background:C.surface, border:`1px solid ${C.border}`, borderLeft:`3px solid ${t[2]}`, borderRadius:12, padding:"12px 14px" }}>
+      <div style={{ display:"flex", alignItems:"center", gap:6, flexWrap:"wrap", marginBottom:6 }}>
+        <Badge color={t[2]} sm>{t[1]}</Badge>
+        <Badge color={color} sm>{SUG_ESTADOS[s.estado]?.[0] || s.estado}</Badge>
+        <span style={{ fontSize:11.5, color:C.textMuted, marginLeft:"auto" }}>{sugFecha(s.created_at)}</span>
+      </div>
+      <div style={{ fontSize:12, color:C.textSub, marginBottom:6 }}><b style={{ color:C.text }}>{s.usuario_nombre || "—"}</b> · {ROLE_LABEL[s.rol] || s.rol} · {s.modulo}{s.pestana ? ` › ${s.pestana}` : ""} · {s.dispositivo}</div>
+      <div style={{ fontSize:13.5, color:C.text, whiteSpace:"pre-wrap", lineHeight:1.45 }}>{s.texto}</div>
+      {s.captura_url && <a href={s.captura_url} target="_blank" rel="noreferrer"><img src={s.captura_url} alt="Captura" loading="lazy" style={{ display:"block", marginTop:8, maxWidth:"100%", maxHeight:140, borderRadius:8, border:`1px solid ${C.border}` }}/></a>}
+      <input value={resp} onChange={e=>setResp(e.target.value)} placeholder="Respuesta (opcional)" style={{ width:"100%", boxSizing:"border-box", marginTop:10, padding:"8px 10px", borderRadius:8, border:`1px solid ${C.border}`, fontFamily:font.body, fontSize:13, color:C.text, background:C.surfaceAlt }}/>
+      <div style={{ display:"flex", gap:6, flexWrap:"wrap", marginTop:8 }}>
+        {s.estado==="nueva" && boton("Revisando","en_revision")}
+        {!cerrada && boton("Resuelta","resuelta","success")}
+        {!cerrada && boton("Descartar","descartada")}
+        {cerrada && boton("Reabrir","nueva")}
+      </div>
+    </div>
+  );
+}
+
+function SugerenciasFlotante({ user, donde, isMobile, bottom }) {
+  const esBandeja = puede(user, "sugerencias.bandeja");
+  const [abierto, setAbierto] = useState(false);
+  const [vista, setVista] = useState("enviar");
+  const [tipo, setTipo] = useState("error");
+  const [texto, setTexto] = useState("");
+  const [captura, setCaptura] = useState(null);   // { blob, url }
+  const [enviando, setEnviando] = useState(false);
+  const [enviado, setEnviado] = useState(false);
+  const [error, setError] = useState("");
+  const [mias, setMias] = useState(null);
+  const [bandeja, setBandeja] = useState(null);
+  const [filtro, setFiltro] = useState("pendientes");
+  const [nuevas, setNuevas] = useState(0);
+  const [copiado, setCopiado] = useState(false);
+  const archivoRef = useRef(null);
+
+  const contarNuevas = useCallback(async () => {
+    if (!esBandeja) return;
+    const { count, error:e } = await supabase.from("sugerencias").select("id", { count:"exact", head:true }).eq("estado", "nueva");
+    if (!e && count != null) setNuevas(count);
+  }, [esBandeja]);
+  useEffect(() => {
+    if (!esBandeja) return;
+    contarNuevas();
+    const f = () => { if (document.visibilityState === "visible") contarNuevas(); };
+    const iv = setInterval(f, 5*60000);
+    document.addEventListener("visibilitychange", f);
+    return () => { clearInterval(iv); document.removeEventListener("visibilitychange", f); };
+  }, [esBandeja, contarNuevas]);
+
+  const cargarMias = async () => {
+    const { data } = await supabase.from("sugerencias").select("*").eq("usuario_id", String(user.id)).order("created_at", { ascending:false }).limit(15);
+    setMias(data || []);
+  };
+  const cargarBandeja = async (f) => {
+    const pend = f === "pendientes";
+    const { data } = await supabase.from("sugerencias").select("*").in("estado", pend ? ["nueva","en_revision"] : ["resuelta","descartada"]).order("created_at", { ascending:pend }).limit(200);
+    setBandeja(data || []);
+  };
+  const irA = (v) => {
+    setVista(v);
+    if (v === "mis") { setMias(null); cargarMias(); }
+    if (v === "bandeja") { setBandeja(null); cargarBandeja(filtro); }
+  };
+  const elegirFiltro = (f) => { setFiltro(f); setBandeja(null); cargarBandeja(f); };
+  const abrir = () => { setAbierto(true); setEnviado(false); setError(""); setVista("enviar"); };
+
+  const quitarCaptura = () => { if (captura) URL.revokeObjectURL(captura.url); setCaptura(null); if (archivoRef.current) archivoRef.current.value = ""; };
+  const adjuntar = async (file) => {
+    if (!file || !/^image\//.test(file.type)) return;
+    setError("");
+    try { const blob = await sugComprimir(file); if (captura) URL.revokeObjectURL(captura.url); setCaptura({ blob, url:URL.createObjectURL(blob) }); }
+    catch (e) { setError(e.message || "No se pudo leer la imagen."); }
+  };
+  const alPegar = (e) => { const f = [...(e.clipboardData?.files || [])].find(x => /^image\//.test(x.type)); if (f) { e.preventDefault(); adjuntar(f); } };
+
+  const enviar = async () => {
+    if (texto.trim().length < 8 || enviando) return;
+    setEnviando(true); setError("");
+    try {
+      let capturaUrl = null;
+      if (captura) {
+        const nombre = `${String(user.id).replace(/[^a-zA-Z0-9_-]/g, "")}_${Date.now()}.jpg`;
+        const { error:eSub } = await supabase.storage.from("sugerencias").upload(nombre, captura.blob, { contentType:"image/jpeg" });
+        if (eSub) throw eSub;
+        capturaUrl = supabase.storage.from("sugerencias").getPublicUrl(nombre).data.publicUrl;
+      }
+      const { error:eIns } = await supabase.from("sugerencias").insert({
+        usuario_id:String(user.id), usuario_nombre:user.name, rol:user.role, tipo, texto:texto.trim(),
+        modulo:donde.area || "inicio", pestana:donde.tab || null, dispositivo:isMobile ? "celular" : "computador",
+        navegador:(navigator.userAgent || "").slice(0, 140), captura_url:capturaUrl,
+      });
+      if (eIns) throw eIns;
+      setEnviado(true); setTexto(""); quitarCaptura(); setMias(null);
+      if (esBandeja) contarNuevas();
+    } catch (e) {
+      const m = e?.message || "";
+      setError(`No se pudo enviar, intenta de nuevo.${esBandeja && /relation|bucket|not found|schema cache/i.test(m) ? " Falta correr sql/sugerencias.sql en Supabase." : ""}`);
+    }
+    setEnviando(false);
+  };
+
+  const cambiarEstado = async (s, estado, respuesta) => {
+    const cambios = { estado, respuesta:respuesta || null, atendido_por:user.name, atendido_en:new Date().toISOString() };
+    const { error:e } = await supabase.from("sugerencias").update(cambios).eq("id", s.id);
+    if (e) { setError("No se pudo guardar el cambio."); return; }
+    setError(""); setBandeja(prev => (prev || []).filter(x => x.id !== s.id)); contarNuevas();
+  };
+  const copiarPendientes = async () => {
+    const { data } = await supabase.from("sugerencias").select("*").in("estado", ["nueva","en_revision"]).order("created_at", { ascending:true }).limit(200);
+    const lista = data || [];
+    const cuerpo = lista.map((s, i) => `#${i+1} [${sugTipo(s.tipo)[1]}] ${s.usuario_nombre} (${ROLE_LABEL[s.rol] || s.rol}) · ${s.modulo}${s.pestana ? " › " + s.pestana : ""} · ${s.dispositivo} · ${sugFecha(s.created_at)}\n${s.texto}${s.captura_url ? `\nCaptura: ${s.captura_url}` : ""}`).join("\n\n");
+    const txt = `Sugerencias pendientes de OZEN-WEB (${lista.length}). Revísalas una por una en orden: dime cuáles son errores reales y cuáles ideas o dudas, y propón el arreglo antes de tocar código.\n\n${cuerpo}`;
+    try { await navigator.clipboard.writeText(txt); setCopiado(true); setTimeout(() => setCopiado(false), 2200); } catch { setError("No se pudo copiar."); }
+  };
+
+  const t = sugTipo(tipo);
+  const chip = (activo, color) => ({ padding:"7px 13px", borderRadius:99, cursor:"pointer", fontFamily:font.body, fontSize:12.5, fontWeight:700, border:`1px solid ${activo ? color : C.border}`, background:activo ? `${color}1f` : "transparent", color:activo ? color : C.textSub });
+  const pestana = (id, txt) => <button key={id} onClick={()=>irA(id)} style={{ background:"none", border:"none", padding:"4px 2px", cursor:"pointer", fontFamily:font.body, fontSize:13, fontWeight:700, color:vista===id ? C.text : C.textMuted, borderBottom:`2px solid ${vista===id ? C.gold : "transparent"}` }}>{txt}</button>;
+
+  const panel = abierto && createPortal(
+    <div onClick={()=>setAbierto(false)} style={{ position:"fixed", inset:0, zIndex:4500, background:isMobile ? "rgba(26,59,82,0.45)" : "transparent" }}>
+      <div onClick={e=>e.stopPropagation()} style={{ position:"fixed", fontFamily:font.body, background:C.surfaceAlt, boxShadow:"0 30px 60px -28px rgba(26,59,82,.55)", border:`1px solid ${C.border}`, overflowY:"auto",
+        ...(isMobile ? { left:0, right:0, bottom:0, maxHeight:"88vh", borderRadius:"22px 22px 0 0", padding:"16px 16px calc(16px + env(safe-area-inset-bottom, 0px))" } : { left:22, bottom:(typeof bottom==="number" ? bottom : 24)+58, width:392, maxHeight:"72vh", borderRadius:18, padding:16 }) }}>
+        <div style={{ display:"flex", alignItems:"center", gap:14, marginBottom:12 }}>
+          {pestana("enviar", "Sugerir")}
+          {pestana("mis", "Mis envíos")}
+          {esBandeja && pestana("bandeja", `Bandeja${nuevas ? ` (${nuevas})` : ""}`)}
+          <button onClick={()=>setAbierto(false)} aria-label="Cerrar" style={{ marginLeft:"auto", background:"none", border:"none", cursor:"pointer", color:C.textMuted, padding:2, display:"grid" }}><Icon n="x" s={18}/></button>
+        </div>
+
+        {vista==="enviar" && (enviado ? (
+          <div style={{ textAlign:"center", padding:"22px 8px 10px" }}>
+            <div style={{ width:48, height:48, borderRadius:"50%", background:C.greenDim, color:C.green, display:"grid", placeItems:"center", margin:"0 auto 10px" }}><Icon n="check" s={24} sw={2.2}/></div>
+            <div style={{ fontSize:16, fontWeight:700, color:C.text }}>¡Gracias! Lo vamos a revisar.</div>
+            <div style={{ marginTop:14 }}><Btn variant="ghost" onClick={()=>setEnviado(false)}>Enviar otra</Btn></div>
+          </div>
+        ) : (
+          <>
+            <div style={{ display:"flex", gap:6, flexWrap:"wrap", marginBottom:10 }}>
+              {SUG_TIPOS.map(([id, nombre, color]) => <button key={id} onClick={()=>setTipo(id)} style={chip(tipo===id, color)}>{nombre}</button>)}
+            </div>
+            <textarea value={texto} onChange={e=>setTexto(e.target.value)} onPaste={alPegar} rows={isMobile ? 4 : 5} placeholder={t[3]} autoFocus={!isMobile}
+              style={{ width:"100%", boxSizing:"border-box", resize:"vertical", padding:"11px 12px", borderRadius:12, border:`1px solid ${C.border}`, background:C.surface, fontFamily:font.body, fontSize:14, color:C.text, lineHeight:1.45 }}/>
+            {captura && (
+              <div style={{ position:"relative", display:"inline-block", marginTop:10 }}>
+                <img src={captura.url} alt="Captura" style={{ display:"block", maxHeight:96, maxWidth:"100%", borderRadius:10, border:`1px solid ${C.border}` }}/>
+                <button onClick={quitarCaptura} aria-label="Quitar captura" style={{ position:"absolute", top:-8, right:-8, width:24, height:24, borderRadius:"50%", border:"none", background:C.goldDark, color:C.tinta, cursor:"pointer", display:"grid", placeItems:"center", padding:0 }}><Icon n="x" s={13} sw={2.2}/></button>
+              </div>
+            )}
+            {error && <div style={{ marginTop:8, fontSize:12.5, color:C.red }}>{error}</div>}
+            <div style={{ display:"flex", alignItems:"center", gap:10, marginTop:12 }}>
+              <input ref={archivoRef} type="file" accept="image/*" onChange={e=>adjuntar(e.target.files?.[0])} style={{ display:"none" }}/>
+              <Btn sm variant="ghost" onClick={()=>archivoRef.current?.click()}><Icon n="camera" s={15}/> Captura</Btn>
+              <div style={{ marginLeft:"auto" }}><Btn onClick={enviar} disabled={texto.trim().length < 8 || enviando}>{enviando ? "Enviando…" : "Enviar"}</Btn></div>
+            </div>
+          </>
+        ))}
+
+        {vista==="mis" && (mias===null ? <div style={{ color:C.textMuted, fontSize:13, padding:"14px 0" }}>Cargando…</div>
+          : mias.length===0 ? <div style={{ color:C.textMuted, fontSize:13, padding:"14px 0" }}>Aún no has enviado nada.</div>
+          : <div style={{ display:"grid", gap:8 }}>{mias.map(s => {
+              const tp = sugTipo(s.tipo), [en, ec] = SUG_ESTADOS[s.estado] || [s.estado, C.textMuted];
+              return (
+                <div key={s.id} style={{ background:C.surface, border:`1px solid ${C.border}`, borderRadius:12, padding:"10px 12px" }}>
+                  <div style={{ display:"flex", alignItems:"center", gap:6, marginBottom:5 }}><Badge color={tp[2]} sm>{tp[1]}</Badge><Badge color={ec} sm>{en}</Badge><span style={{ marginLeft:"auto", fontSize:11.5, color:C.textMuted }}>{sugFecha(s.created_at)}</span></div>
+                  <div style={{ fontSize:13, color:C.text, whiteSpace:"pre-wrap", lineHeight:1.4 }}>{s.texto}</div>
+                  {s.respuesta && <div style={{ marginTop:7, padding:"7px 10px", borderRadius:8, background:C.blueDim, fontSize:12.5, color:C.text }}>{s.respuesta}</div>}
+                </div>
+              );
+            })}</div>)}
+
+        {vista==="bandeja" && esBandeja && (
+          <>
+            <div style={{ display:"flex", gap:6, alignItems:"center", flexWrap:"wrap", marginBottom:10 }}>
+              <button onClick={()=>elegirFiltro("pendientes")} style={chip(filtro==="pendientes", C.gold)}>Pendientes</button>
+              <button onClick={()=>elegirFiltro("cerradas")} style={chip(filtro==="cerradas", C.gold)}>Cerradas</button>
+              <div style={{ marginLeft:"auto" }}><Btn sm variant="ghost" onClick={copiarPendientes}>{copiado ? "✓ Copiado" : "Copiar para Claude"}</Btn></div>
+            </div>
+            {error && <div style={{ marginBottom:8, fontSize:12.5, color:C.red }}>{error}</div>}
+            {bandeja===null ? <div style={{ color:C.textMuted, fontSize:13, padding:"14px 0" }}>Cargando…</div>
+              : bandeja.length===0 ? <div style={{ color:C.textMuted, fontSize:13, padding:"14px 0" }}>{filtro==="pendientes" ? "Todo al día 🎉" : "Nada cerrado todavía."}</div>
+              : <div style={{ display:"grid", gap:10 }}>{bandeja.map(s => <SugTarjeta key={s.id} s={s} onEstado={cambiarEstado}/>)}</div>}
+          </>
+        )}
+      </div>
+    </div>, document.body);
+
+  return (
+    <>
+      <button onClick={abierto ? ()=>setAbierto(false) : abrir} aria-label="Sugerencias" title="Sugerencias"
+        style={{ position:"fixed", left:isMobile ? 14 : 22, bottom:typeof bottom==="number" ? bottom : (isMobile ? "calc(98px + env(safe-area-inset-bottom, 0px))" : 24), zIndex:4400, width:46, height:46, borderRadius:"50%", border:"none", cursor:"pointer", padding:0,
+          display:"grid", placeItems:"center", background:C.goldDark, color:C.tinta, boxShadow:"0 12px 24px -10px rgba(26,59,82,0.65)", opacity:0.94 }}>
+        <SugIconoChat s={22}/>
+        {esBandeja && nuevas > 0 && <span style={{ position:"absolute", top:-4, right:-4, minWidth:20, height:20, padding:"0 5px", boxSizing:"border-box", borderRadius:99, background:C.red, color:"#fff", fontFamily:font.body, fontSize:11, fontWeight:700, display:"grid", placeItems:"center", border:"2px solid #fff" }}>{nuevas > 99 ? "99+" : nuevas}</span>}
+      </button>
+      {panel}
+    </>
+  );
+}
+
 function CapsulaBurbuja({ estado, onClick, isMobile, bottom }) {
   const pendiente = estado==="pendiente";
   const texto = pendiente ? "Cápsula" : estado==="revelada" ? "🏆 Top" : "Lista ✓";
@@ -19172,6 +19408,8 @@ export default function App() {
   const capsulaAbiertaObj = !!user && capsulaAbierta && (capsulas||[]).find(c=>c.id===capsulaAbierta.id);
   const capsulaVentana = capsulaAbiertaObj && <CapsulaPanel key={capsulaAbiertaObj.id} cap={capsulaAbiertaObj} user={user} datos={capDatos} setAperturas={setCapsulaAperturas} setRespuestas={setCapsulaRespuestas} isMobile={isMobile} onCerrar={()=>setCapsulaAbierta(null)}
     alResponder={capsulaAbierta.alResponder ? ()=>{ const seguir = capsulaAbierta.alResponder; setCapsulaAbierta(null); seguir(); } : null}/>;
+  // Botón flotante de Sugerencias (abajo a la izquierda; la cápsula va a la derecha). No aparece en «Ver como»: ahí nada se guarda.
+  const sugerenciasBoton = !!user && !verComo && puede(user, "sugerencias.enviar") && <SugerenciasFlotante user={user} donde={{ area, tab }} isMobile={isMobile} bottom={isMobile ? altoAbajo+12 : 24}/>;
   const capsulaBurbuja = capHoy && <CapsulaBurbuja estado={!capMiaHoy ? "pendiente" : capsulaRevelada(capHoy, user, capDatos) ? "revelada" : "respondida"} isMobile={isMobile} bottom={isMobile ? altoAbajo+12 : undefined} onClick={()=>setCapsulaAbierta({ id:capHoy.id })}/>;
   const capHace7 = (()=>{ const d = new Date(todayStr+"T12:00:00"); d.setDate(d.getDate()-7); return fmt(d); })();
   const capsulaGrupos = !capsulaPuedeResponder(user) ? [] : [{ titulo:"Cápsulas", items:(capsulas||[]).filter(c=>c.fecha<=todayStr && c.fecha>=capHace7).sort((a,b)=>b.fecha.localeCompare(a.fecha)).map(c=>{
@@ -19258,6 +19496,7 @@ export default function App() {
         {bannerActualizacion}
         {capsulaBurbuja}
         {capsulaVentana}
+        {sugerenciasBoton}
       </div>
     </CapsulaCtx.Provider></ReadOnlyContext.Provider>
   );
@@ -19286,6 +19525,7 @@ export default function App() {
         {bannerActualizacion}
         {capsulaBurbuja}
         {capsulaVentana}
+        {sugerenciasBoton}
       </div>
     </CapsulaCtx.Provider></ReadOnlyContext.Provider>
   );
