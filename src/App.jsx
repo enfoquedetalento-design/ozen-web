@@ -9743,11 +9743,15 @@ const textoPromos = (ids) => ids.map(promoDe).filter(Boolean).map(p=>`${p.icono}
 // donde más turnos reales tuvo ese mes, porque siguen siendo días "de esa tienda". Los demás
 // códigos especiales (incapacidad, vacaciones, etc.) no se cuentan aquí — esos se siguen
 // manejando como novedad manual, igual que antes.
+// Turnos especiales que SÍ cuentan para la meta como día de tienda: el Descanso y el DNR (día no
+// remunerado). El DNR no tiene justificación, así que no le baja la meta al asesor — se trata
+// igual que un descanso. El DR (día remunerado), vacaciones, incapacidad, cumpleaños, etc. sí
+// restan. El DNR se reconoce por su id "dnr" o por el nombre ("DNR" / "...no remunerado"), para
+// que siga funcionando aunque le cambien el nombre en Turnos especiales.
+const turnoCuentaComoDiaTienda = (g) => !!g && (/descanso/i.test(g.nombre||"") || g.id==="dnr" || /^\s*dnr\s*$|no\s*remunerad/i.test(g.nombre||""));
+
 const diasTiendaDesdeMalla = (asesorId, mesKey, turnosAsignaciones, turnosGlobales) => {
-  const esDescanso = (turnoGlobalId) => {
-    const g = (turnosGlobales||[]).find(t=>t.id===turnoGlobalId);
-    return !!g && /descanso/i.test(g.nombre||"");
-  };
+  const esDescanso = (turnoGlobalId) => turnoCuentaComoDiaTienda((turnosGlobales||[]).find(t=>t.id===turnoGlobalId));
   const asigMes = (turnosAsignaciones||[]).filter(a=>a.asesor_id===asesorId && a.fecha && a.fecha.slice(0,7)===mesKey);
   const porTienda = {};
   let descansos = 0;
@@ -9780,7 +9784,7 @@ const novedadesDesdeMalla = (asesorId, mesKey, turnosAsignaciones, turnosGlobale
   const porTurno = {};
   asigMes.forEach(a=>{
     const g = (turnosGlobales||[]).find(t=>t.id===a.turno_global_id);
-    if(!g || /descanso/i.test(g.nombre||"")) return; // Descanso ya se cuenta como día de tienda, no es "novedad"
+    if(!g || turnoCuentaComoDiaTienda(g)) return; // Descanso y DNR ya se cuentan como día de tienda, no son "novedad"
     porTurno[g.id] = porTurno[g.id] || { nombre:g.nombre, color:g.color, dias:0 };
     porTurno[g.id].dias++;
   });

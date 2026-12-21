@@ -1479,3 +1479,5 @@ pero si "Marcar como realizada" cuenta a tiempo, ¿para qué se vencen?
   directo en Supabase con datos reales de producción.
 - Desde ahora, cualquier cambio de código se prueba primero en `staging` (ver sección
   de ambientes arriba) antes de pasar a `main`. No saltarse este paso.
+
+- **Meta asesores: el DNR cuenta como día de tienda (21 dic 2026).** Antes solo el Descanso contaba; el DNR restaba como el DR. Ahora `turnoCuentaComoDiaTienda` trata Descanso y DNR (id "dnr" o nombre DNR/no remunerado) igual: se suman a la tienda donde más trabajó y no aparecen como novedad. DR, vacaciones, incapacidad y cumpleaños siguen restando. Metas ya guardadas no cambian solas: hay que darle "Traer de la malla" + Guardar.
