@@ -1660,8 +1660,9 @@ function DockPestanas({ tabs, tab, setTab }) {
 // Flexipagos por recordarle al cliente (si ve la Lista de ventas), órdenes de clientes de
 // Operaciones y solicitudes internas atrasadas (si ve Operaciones; las internas no para cuentas de
 // tienda). Cuenta de tienda: solo lo de su tienda; las demás: todas.
-function CampanaGeneral({ user, stores, tiendaIds, ventas, ventasItems, ventasAbonos, verFlex, ops, sols, onIrAOrden, onIrAFlexipago, extraGrupos=[] }) {
+function CampanaGeneral({ user, stores, tiendaIds, ventas, ventasItems, ventasAbonos, verFlex, ops, sols, onIrAOrden, onIrAFlexipago, onIrAVenta, extraGrupos=[] }) {
   const variasTiendas = tiendaIds.length>1;
+  const sinSiigo = !verFlex ? [] : ventasSinSiigo(tiendaIds, ventas, ventasItems, ventasAbonos);
   const flex = !verFlex ? [] : tiendaIds.flatMap(tid=>flexipagosPorVencer(tid, ventas, ventasItems, ventasAbonos, todayStr))
     .sort((a,b)=> a.vencido!==b.vencido ? (a.vencido?-1:1) : (a.diasRestantes60??999)-(b.diasRestantes60??999));
   return (
@@ -1673,6 +1674,12 @@ function CampanaGeneral({ user, stores, tiendaIds, ventas, ventasItems, ventasAb
         sub:`${variasTiendas?`${nombreTiendaCorto(stores[v.tienda_id])} · `:""}${v.cliente_telefono?`Tel: ${v.cliente_telefono} · `:""}Debe ${fmtCOP(saldoPendiente)}`,
         badge:{ color:vencido?C.red:(diasRestantes60!==null && diasRestantes60<=5?C.amber:C.gold), label:vencido ? "⛔ Vencido" : `⏳ Vence en ${diasRestantes60}d` },
         urgente:vencido || (diasRestantes60!==null && diasRestantes60<=5),
+      })) },
+      { titulo:"Ventas sin N.º Siigo", items:sinSiigo.map(v=>({
+        key:`siigo-${v.id}`, titulo:`${v.vendedor_nombre||"—"} · ${fmtCOP(v.total)}`,
+        onClick: onIrAVenta ? ()=>onIrAVenta(v) : undefined,
+        sub:`${variasTiendas?`${nombreTiendaCorto(stores[v.tienda_id])} · `:""}${fechaCorta(v.fecha)}${v.cliente_nombre?` · ${v.cliente_nombre}`:""}`,
+        badge:{ color:C.red, label:"Falta N.º" }, urgente:true,
       })) },
       { titulo:"Órdenes de clientes", items:operItemsCampana((ops||[]).filter(o=>operVisiblePara(o, user)), stores, onIrAOrden) },
       { titulo:"Solicitudes internas atrasadas", items:operItemsCampanaInt((sols||[]).filter(x=>operIntVisiblePara(x, user)), stores, onIrAOrden) },
@@ -6993,6 +7000,32 @@ const flexiIdxCierre = (v, valorNeto, abonos) => {
 // plazo (30+ días) — mismos umbrales que ya se usan en la tarjeta de cada venta (VentaCard), acá
 // solo se recopilan en una lista para poder avisar de todos de una, sin tener que buscarlos uno
 // por uno en Lista de ventas. Ordenados: vencidos primero, luego por menos días restantes.
+// N.º de Siigo pendiente (22 dic 2026, pedido de Santiago): una venta se puede guardar SIN el N.º
+// de factura de Siigo (a veces se registra antes de facturar) y se le pone después desde la Lista.
+// Lo necesitan: una venta normal con al menos un renglón de "Venta" (producto) y un Flexipago ya
+// pagado por completo. Los servicios solos (arreglo, marcación, grabado) no llevan. Mientras una
+// tienda tenga alguna pendiente no puede hacer cierre de caja (parcial ni definitivo). No cambia
+// ningún número: la venta cuenta en metas, caja y métricas desde que se registra.
+const ventaFaltaSiigo = (v, ventasItems, ventasAbonos) => {
+  if(!v || String(v.numero_factura||"").trim()) return false;
+  const its = (ventasItems||[]).filter(i=>i.venta_id===v.id);
+  if(!v.es_flexipago) return its.some(i=>i.tipo==="producto");
+  const valorNeto = its.filter(i=>i.tipo==="flexipago").reduce((t,i)=>t+Number(i.valor||0)-Number(i.descuento||0),0);
+  if(valorNeto<=0) return false;
+  const abonos = (ventasAbonos||[]).filter(a=>a.venta_id===v.id).sort((a,b)=> new Date(a.created_at||a.fecha) - new Date(b.created_at||b.fecha));
+  return flexiIdxCierre(v, valorNeto, abonos)>=0;
+};
+// Las de una tienda (o de varias), más viejas primero.
+const ventasSinSiigo = (tiendaIds, ventas, ventasItems, ventasAbonos) => {
+  const ids = new Set(tiendaIds);
+  const cand = (ventas||[]).filter(v=>ids.has(v.tienda_id) && !String(v.numero_factura||"").trim());
+  if(!cand.length) return [];
+  const idsV = new Set(cand.map(v=>v.id));
+  const its = (ventasItems||[]).filter(i=>idsV.has(i.venta_id));
+  const abs = (ventasAbonos||[]).filter(a=>idsV.has(a.venta_id));
+  return cand.filter(v=>ventaFaltaSiigo(v, its, abs)).sort((a,b)=>(a.fecha||"").localeCompare(b.fecha||"") || (a.created_at||"").localeCompare(b.created_at||""));
+};
+
 const flexipagosPorVencer = (tiendaId, ventas, ventasItems, ventasAbonos, todayStr) => {
   const items = [];
   (ventas||[]).filter(v=>v.es_flexipago && v.tienda_id===tiendaId).forEach(v=>{
@@ -7463,14 +7496,14 @@ const construirFilasVentas = ({ ventasLista, abonosLista, notasLista, ventasItem
     const flexCompletoDia = v.es_flexipago && valorFlex>0 && abonadoHastaDia>=flexiValorEnFecha(v, valorFlex, v.fecha);
     return { key:`v-${v.id}`, fecha:v.fecha, orden:`${v.fecha||""} ${v.created_at||""}`, hora:horaCol(v.created_at), tiendaId:v.tienda_id, asesor:v.vendedor_nombre||"—", cliente:v.cliente_nombre||"", documento:v.cliente_documento||"",
       tipo: v.es_flexipago ? (flexCompletoDia ? "Flexipago · completado" : "Flexipago") : `${tipos.map(t=>VENTAS_TIPOS.find(x=>x.value===t)?.label||t).join(" + ") || "Venta"}${promosDeVenta(v).length ? ` · ${textoPromos(promosDeVenta(v))}` : ""}`, colorTipo: promoDe(promosDeVenta(v)[0]) ? promoDe(promosDeVenta(v)[0]).color : colorDeTipoVenta(tipoPrincipal),
-      medios: v.es_flexipago ? ([...new Set(abonosDia.flatMap(a=>mediosDeAbono(a).map(p=>p.medio_pago)))].map(medioCortoLabel).join(" + ") || "Sin abono") : (medios.join(" + ")||"—"), factura:[v.numero_factura||"—", ...numsNc].join(" · "),
+      medios: v.es_flexipago ? ([...new Set(abonosDia.flatMap(a=>mediosDeAbono(a).map(p=>p.medio_pago)))].map(medioCortoLabel).join(" + ") || "Sin abono") : (medios.join(" + ")||"—"), factura:[v.numero_factura||"—", ...numsNc].join(" · "), faltaSiigo: ventaFaltaSiigo(v, ventasItems, ventasAbonos),
       total: v.es_flexipago ? (flexCompletoDia ? (valorFlex||original) : abonadoDia) : original,
       detalle: ()=> <VentaCard sinEncabezado venta={v} {...props}/> };
   }),
   ...abonosLista.map(({venta, abonos, valorFlex, antes, totalHoy, completa, mediosHoy})=>({
     key:`a-${venta.id}-${abonos[0]?.fecha}`, fecha:abonos[0]?.fecha||venta.fecha, orden:`${abonos[0]?.fecha||""} ${abonos[0]?.created_at||""}`, hora:horaCol(abonos[0]?.created_at), tiendaId:venta.tienda_id, asesor:venta.vendedor_nombre||"—", cliente:venta.cliente_nombre||"", documento:venta.cliente_documento||"",
     tipo: completa ? "Flexipago · completado" : "Flexipago · abono", colorTipo:colorDeTipoVenta("flexipago"), medios:mediosHoy.map(medioCortoLabel).join(" + ")||"—",
-    factura:venta.numero_factura||"—", total: completa ? valorFlex : totalHoy,
+    factura:venta.numero_factura||"—", faltaSiigo: completa && ventaFaltaSiigo(venta, ventasItems, ventasAbonos), total: completa ? valorFlex : totalHoy,
     // Mismo detalle completo que el registro del día en que se abrió el Flexipago (cliente, abonos,
     // barra de saldado, imprimir…) — así cada día del Flexipago se ve igual al abrirlo.
     detalle: ()=> <VentaCard sinEncabezado venta={venta} {...props}/> })),
@@ -7536,7 +7569,7 @@ function TablaVentas({ filas, stores, isMobile, conFecha, conTienda, vacio, limi
               <span style={{ minWidth:0 }}>
                 <span style={{ display:"flex", alignItems:"center", gap:6, fontWeight:600, overflow:"hidden", whiteSpace:"nowrap" }}>{conTienda && tienda && <PuntoTienda color={colorTienda(tienda)} size={7}/>}<span style={{ overflow:"hidden", textOverflow:"ellipsis" }}>{conCliente && f.cliente ? <Resaltar texto={f.cliente} q={resaltar}/> : <Resaltar texto={f.asesor} q={resaltar}/>}</span></span>
                 {conCliente && f.cliente && <span style={{ display:"block", fontSize:11.5, color:C.textMuted, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap", marginTop:1 }}><Resaltar texto={f.asesor} q={resaltar}/>{f.factura!=="—"?<> · <Resaltar texto={f.factura} q={resaltar}/></>:null}</span>}
-                <span style={{ display:"flex", alignItems:"center", gap:6, marginTop:3, fontSize:12, color:C.textMuted, flexWrap:"wrap" }}><PildoraTipo t={f.tipo} c={f.colorTipo}/>{f.medios}</span>
+                <span style={{ display:"flex", alignItems:"center", gap:6, marginTop:3, fontSize:12, color:C.textMuted, flexWrap:"wrap" }}><PildoraTipo t={f.tipo} c={f.colorTipo}/>{f.medios}{f.faltaSiigo && <span style={{ fontWeight:700, color:C.red }}>· Falta N.º Siigo</span>}</span>
               </span>
             ) : (
               <>
@@ -7553,7 +7586,9 @@ function TablaVentas({ filas, stores, isMobile, conFecha, conTienda, vacio, limi
                 </span>
                 <span style={{ minWidth:0, overflow:"hidden" }}><PildoraTipo t={f.tipo} c={f.colorTipo}/></span>
                 <span title={f.medios} style={{ minWidth:0, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap", color:C.textSub }}>{f.medios}</span>
-                <span style={{ minWidth:0, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap", fontFamily:font.mono, fontSize:12.5, color:f.factura==="—"?C.textMuted:C.text }}><Resaltar texto={f.factura} q={resaltar}/></span>
+                {f.faltaSiigo
+                  ? <span style={{ minWidth:0, overflow:"hidden" }}><span style={{ display:"inline-block", fontFamily:font.body, fontSize:11.5, fontWeight:700, color:C.red, background:C.redDim, borderRadius:99, padding:"2px 9px", whiteSpace:"nowrap" }}>Falta N.º Siigo</span></span>
+                  : <span style={{ minWidth:0, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap", fontFamily:font.mono, fontSize:12.5, color:f.factura==="—"?C.textMuted:C.text }}><Resaltar texto={f.factura} q={resaltar}/></span>}
               </>
             )}
             <span style={{ fontFamily:font.mono, fontWeight:700, textAlign:"right", color:f.negativo?C.amber:C.text }}>{fmtCOP(f.total)}{f.subTotal && <span style={{ display:"block", fontSize:11, fontWeight:500, color:C.amber }}>{f.subTotal}</span>}</span>
@@ -8185,6 +8220,23 @@ function VentaCard({ inicialExpandido, sinEncabezado, venta, stores, user, esAdm
   };
 
   const [abonoNumeroFactura, setAbonoNumeroFactura] = useState("");
+  // Poner el N.º de Siigo que quedó pendiente (ver ventaFaltaSiigo). Solo si está vacío; para
+  // cambiar uno que ya está, se sigue usando Corregir factura.
+  const [siigoPendiente, setSiigoPendiente] = useState("");
+  const [guardandoSiigo, setGuardandoSiigo] = useState(false);
+  const [errorSiigo, setErrorSiigo] = useState("");
+  const guardarSiigoPendiente = async () => {
+    const n = siigoPendiente.trim(); if(!n) return;
+    const normN = (x) => String(x||"").trim().toLowerCase().replace(/\s+/g,"");
+    if((ajustes||[]).some(a=>a.venta_id===v.id && !a.es_correccion_error && normN(a.numero_factura)===normN(n))){ setErrorSiigo(`El N.º ${n} ya es el de una Notacrédito de esta factura.`); return; }
+    setGuardandoSiigo(true); setErrorSiigo("");
+    const { data, error } = await supabase.from("ventas").update({ numero_factura:n, updated_at:new Date().toISOString() }).eq("id",v.id).select().maybeSingle();
+    setGuardandoSiigo(false);
+    if(error){ setErrorSiigo(`No se pudo guardar: ${error.message}`); return; }
+    if(!data){ setErrorSiigo("No se pudo guardar. Recarga la página e intenta de nuevo."); return; }
+    setVentas(prev=>prev.map(x=>x.id===v.id?data:x));
+    setSiigoPendiente("");
+  };
   // Mismo patrón que agregarMedioAItem/quitarMedioDeItem en VentasRegistrarScreen: los medios
   // agregados deben sumar exactamente el "Valor del abono" (abonoValor) antes de poder guardar.
   const abonoSumaMedios = abonoPagos.reduce((a,p)=>a+Number(p.valor||0),0);
@@ -8211,10 +8263,6 @@ function VentaCard({ inicialExpandido, sinEncabezado, venta, stores, user, esAdm
     const { data: abonosActuales } = await supabase.from("ventas_abonos").select("valor").eq("venta_id", venta.id);
     const totalAbonadoReal = (abonosActuales||[]).reduce((a,x)=>a+Number(x.valor||0), 0);
     const completaPago = (valorFlexipagoVenta - totalAbonadoReal - Number(abonoValor)) <= 0;
-    if(completaPago && !venta.numero_factura && !abonoNumeroFactura.trim()){
-      alert("Este abono deja el Flexipago completamente pagado — falta el N.º de factura (Siigo) para poder guardarlo. Escríbelo en el campo que apareció y guarda de nuevo.");
-      return;
-    }
     // Solo master/admin_finanzas pueden poner una fecha distinta a hoy (para abonos atrasados
     // que se registran después de que pasaron). El resto siempre abona con la fecha de hoy.
     const fechaAbono = (puedeFechaLibreVenta && abonoFecha) ? abonoFecha : todayStr;
@@ -8362,6 +8410,18 @@ function VentaCard({ inicialExpandido, sinEncabezado, venta, stores, user, esAdm
             <div style={{ padding:14, color:C.textMuted, fontFamily:font.body, fontSize:12 }}>Cargando...</div>
           ) : (
             <>
+              {ventaFaltaSiigo(v, ventasItems, ventasAbonos) && (
+                <div style={{ background:C.redDim, border:`1px solid ${C.red}44`, borderRadius:9, padding:"10px 12px", margin:"8px 0 10px" }}>
+                  <div style={{ fontFamily:font.body, fontSize:12.5, fontWeight:700, color:C.red, marginBottom:puedeAqui("ventas.registrar.guardar")?8:0 }}>Falta el N.º de factura (Siigo)</div>
+                  {puedeAqui("ventas.registrar.guardar") && (
+                    <div style={{ display:"flex", gap:8, alignItems:"end", flexWrap:"wrap" }}>
+                      <div style={{ flex:1, minWidth:150 }}><Field label="N.º de factura (Siigo)" value={siigoPendiente} onChange={v2=>{ setSiigoPendiente(v2); setErrorSiigo(""); }} placeholder="Ej: FE-1234"/></div>
+                      <Btn onClick={guardarSiigoPendiente} disabled={guardandoSiigo || !siigoPendiente.trim()} sm style={{ marginBottom:14 }}>{guardandoSiigo?"...":"Guardar"}</Btn>
+                    </div>
+                  )}
+                  {errorSiigo && <div style={{ fontFamily:font.body, fontSize:12, color:C.red, fontWeight:600 }}>{errorSiigo}</div>}
+                </div>
+              )}
               {(()=>{
                 // Los renglones que vienen de una Notacrédito (con su propio N.º de Siigo
                 // nuevo) no se muestran en la factura original — esa factura se queda tal
@@ -8803,7 +8863,7 @@ function VentaCard({ inicialExpandido, sinEncabezado, venta, stores, user, esAdm
                           </>
                         )}
                         {!v.numero_factura && abonoValor && Number(abonoValor)>0 && (valorFlexipago - totalAbonado - Number(abonoValor)) <= 0 && (
-                          <Field label="N.º de factura (Siigo) nuevo — este abono deja el Flexipago pagado por completo *" value={abonoNumeroFactura} onChange={setAbonoNumeroFactura} placeholder="Ej: FE-1234"/>
+                          <Field label="N.º de factura (Siigo)" value={abonoNumeroFactura} onChange={setAbonoNumeroFactura} placeholder="Ej: FE-1234"/>
                         )}
                         <div style={{ display:"flex", gap:6 }}>
                           <Btn onClick={()=>agregarAbono(v, valorFlexipago, totalAbonado)} disabled={!abonoValor || Number(abonoValor)<=0 || abonoPagos.length===0 || Math.abs(abonoFaltaPagos)>=1 || abonoFaltaAUT} sm>Guardar</Btn>
@@ -9064,7 +9124,6 @@ function VentasRegistrarScreen({ enVentana, ordenACobrar, onOrdenCobrada, tienda
     if(!tiendaId){ setMsg("Falta elegir la tienda."); return; }
     if(!vendedorId){ setMsg("Falta elegir quién hizo la venta."); return; }
     if(items.length===0 || valorBruto<=0){ setMsg("Agrega al menos una venta o servicio."); return; }
-    if(requiereSiigo && !numeroFactura.trim()){ setMsg("Falta el número de factura de Siigo."); return; }
     if(esFlexipago){
       if(!clienteDocumento.trim() || !clienteNombre.trim()){ setMsg("Flexipago necesita los datos del cliente para poder contactarlo."); return; }
       if(Number(abonoInicialValor||0)>0 && !abonoInicialMedio){ setMsg("Falta el medio de pago del abono inicial."); return; }
@@ -9079,7 +9138,7 @@ function VentasRegistrarScreen({ enVentana, ordenACobrar, onOrdenCobrada, tienda
     const { data:venta, error } = await supabase.from("ventas").insert({
       // Cobro de una orden de Operaciones: el N.º de factura queda como OP-0000 (así se encuentra
       // en la Lista de ventas). Si en el mismo recibo va un producto, manda el número de Siigo.
-      fecha, numero_factura:ordenACobrar?operReferencia(ordenACobrar):(requiereSiigo?numeroFactura.trim():(numeroFactura.trim()||null)), tienda_id:tiendaId, vendedor_id:vendedorId, vendedor_nombre:vendedor?.name||"",
+      fecha, numero_factura:ordenACobrar?operReferencia(ordenACobrar):(numeroFactura.trim()||null), tienda_id:tiendaId, vendedor_id:vendedorId, vendedor_nombre:vendedor?.name||"",
       registrado_por:user.name,
       cliente_tipo_doc:esFlexipago?clienteTipoDoc:null, cliente_documento:esFlexipago?clienteDocumento.trim():null,
       cliente_nombre:esFlexipago?clienteNombre.trim():null, cliente_telefono:esFlexipago?clienteTelefono.trim():null,
@@ -13239,13 +13298,16 @@ const CajaCampoPick = ({ label, value, onChange, options, type="text", money, co
     : <CajaFieldRow compact={compact} label={label} value={value} onChange={onChange} options={options} type={type} placeholder={placeholder}/>
 );
 
-function VentasCajaScreen({ tiendaActiva, user, stores, users, ventas, ventasItems, ventasAbonos, ventasAjustes, gastos, setGastos, aperturas, setAperturas, cierres, setCierres, recolecciones, setRecolecciones, solicitudesBorrado, setSolicitudesBorrado, puedeRecoleccion, soloLectura, isMobile, turnosAsignaciones, turnosHorarios, lideres }) {
+function VentasCajaScreen({ tiendaActiva, user, stores, users, ventas, ventasItems, ventasAbonos, ventasAjustes, gastos, setGastos, aperturas, setAperturas, cierres, setCierres, recolecciones, setRecolecciones, solicitudesBorrado, setSolicitudesBorrado, puedeRecoleccion, soloLectura, isMobile, turnosAsignaciones, turnosHorarios, lideres, onIrAVenta }) {
   const tiendaFija = esCuentaTienda(user) ? user.tienda_id : null;
   const tiendasList = tiendasVenta(stores);
   const [tiendaIdLocal] = useState(tiendaFija || "");
   const tiendaId = tiendaFija || tiendaActiva || tiendaIdLocal;
   // Color asignado a la tienda que se está viendo — se usa para pintar los cuadros de Caja.
   const tiendaColor = stores[tiendaId]?.color;
+  // Ventas de esta tienda sin N.º de Siigo (ver ventaFaltaSiigo): mientras haya alguna no se puede
+  // hacer cierre de caja, ni parcial ni definitivo (22 dic 2026, pedido de Santiago).
+  const pendientesSiigo = useMemo(() => tiendaId ? ventasSinSiigo([tiendaId], ventas, ventasItems, ventasAbonos) : [], [tiendaId, ventas, ventasItems, ventasAbonos]);
   // Todos entran por Registrar, también quien solo puede mirar (admin, admin turnos, visualizador):
   // ven la misma pantalla viva que la tienda y pueden llenar los campos para entender el flujo,
   // pero ningún "guardar" les funciona (ver avisoSoloVer). Antes se les abría el Historial y
@@ -13738,6 +13800,7 @@ function VentasCajaScreen({ tiendaActiva, user, stores, users, ventas, ventasIte
       setMsg(`Falta elegir ${listarFaltantes(falt)}.`); return;
     }
     if(ciFecha!==todayStr && !puedeFechaLibre){ setMsg("Solo el master o admin de finanzas puede registrar un cierre con fecha distinta a hoy. Pide autorización."); return; }
+    if(pendientesSiigo.length){ setMsg(`No se puede cerrar: ${pendientesSiigo.length===1?"hay 1 venta":`hay ${pendientesSiigo.length} ventas`} sin N.º de factura de Siigo.`); return; }
     setGuardandoCi(true); setMsg("");
     const asesor = users.find(u=>u.id===ciAsesorId);
     // Mismo snapshot que en Apertura (ver comentario de detalleApertura) — congela lo que ya se ve
@@ -14154,8 +14217,21 @@ function VentasCajaScreen({ tiendaActiva, user, stores, users, ventas, ventasIte
                     </div>
                   )}
   
+                  {pendientesSiigo.length>0 && (
+                    <div className="ozen-no-foto" style={{ marginTop:10, border:`1px solid ${C_DARK.red}66`, borderRadius:8, padding:"8px 10px" }}>
+                      <div style={{ fontFamily:font.body, fontSize:12, fontWeight:700, color:C_DARK.red, marginBottom:4 }}>Sin N.º Siigo · {pendientesSiigo.length}</div>
+                      {pendientesSiigo.map(pv=>(
+                        <div key={pv.id} style={{ display:"flex", alignItems:"center", gap:8, fontFamily:font.body, fontSize:11.5, color:C_DARK.text, padding:"3px 0" }}>
+                          <span style={{ color:C_DARK.textMuted }}>{fechaCorta(pv.fecha)}</span>
+                          <span style={{ flex:1, minWidth:0, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{pv.vendedor_nombre||"—"}{pv.cliente_nombre?` · ${pv.cliente_nombre}`:""}</span>
+                          <span style={{ fontFamily:font.mono }}>{fmtCOP(pv.total)}</span>
+                          {onIrAVenta && <button type="button" onClick={()=>onIrAVenta(pv)} style={{ background:"none", border:"none", cursor:"pointer", color:C_DARK.gold, fontFamily:font.body, fontSize:11.5, fontWeight:700, padding:0 }}>Poner</button>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   <div style={{ marginTop:6, display:"flex", justifyContent:"flex-end", gap:6 }}>
-                    <CajaBtn onClick={guardarCierre} disabled={guardandoCi || !tiendaId || !ciAsesorId}>{guardandoCi?"...":"📸 Registrar cierre"}</CajaBtn>
+                    <CajaBtn onClick={guardarCierre} disabled={guardandoCi || !tiendaId || !ciAsesorId || pendientesSiigo.length>0}>{guardandoCi?"...":"📸 Registrar cierre"}</CajaBtn>
                   </div>
                 </CajaCard>
                 </div>
@@ -19305,7 +19381,7 @@ export default function App() {
       if(tab==="registrar") return <VentasRegistrarScreen ordenACobrar={ordenACobrar} onOrdenCobrada={ordenCobrada} opAvisos={opEstado==="listo" ? opExternas : opCampana} onIrAOrden={(tipo,id)=>{ setOpFoco({ tipo, id, t:Date.now() }); if(!esCuentaTienda(user)) setArea("operaciones"); setTab(tipo==="int"?"op_internas":"op_externas"); }} tiendaActiva={tiendaActiva} onVerLista={()=>setTab("lista")} user={user} stores={stores} users={users} records={records} ventas={ventas} setVentas={setVentas} ventasItems={ventasItems} setVentasItems={setVentasItems} ventasAbonos={ventasAbonos} setVentasAbonos={setVentasAbonos} ventasAjustes={ventasAjustes} setVentasAjustes={setVentasAjustes} metas={ventasMetas} esAdmin={false} soloLectura={!puede(user, "ventas.registrar.guardar")} isMobile={isMobile}/>;
       if(tab==="lista" && puede(user, "ventas.lista.ver")) return conSelectorLista(<VentasListaScreen key={listaPedido?.t||"lista"} pedido={listaPedido} user={user} stores={stores} users={users} records={records} ventas={ventas} setVentas={setVentas} ventasItems={ventasItems} setVentasItems={setVentasItems} ventasAbonos={ventasAbonos} setVentasAbonos={setVentasAbonos} ajustes={ventasAjustes} setAjustes={setVentasAjustes} metas={ventasMetas} esAdmin={false} soloLectura={false}/>);
       if(tab==="metricas" && puede(user, "ventas.metricas.ver")) return conSelectorMet(<VentasMetricasScreen vistaMet={vistaMet} onVerListaHoy={verListaHoy} user={user} stores={stores} users={users} records={records} ventas={ventas} ventasItems={ventasItems} ventasAbonos={ventasAbonos} ventasAjustes={ventasAjustes} metas={ventasMetas} setMetas={setVentasMetas} metasAsesor={ventasMetasAsesor} setMetasAsesor={setVentasMetasAsesor} esAdmin={false} puedeAsignarMetas={puede(user, "ventas.metas.asignar")} isMobile={isMobile} turnosAsignaciones={turnosAsignaciones} turnosGlobales={turnosGlobales}/>);
-      if(tab==="caja" && puede(user, "caja.ver")) return conSelectorMet(tiendaActiva ? <VentasCajaScreen tiendaActiva={tiendaActiva} user={user} stores={stores} users={users} ventas={ventas} ventasItems={ventasItems} ventasAbonos={ventasAbonos} ventasAjustes={ventasAjustes} gastos={cajaGastos} setGastos={setCajaGastos} aperturas={cajaAperturas} setAperturas={setCajaAperturas} cierres={cajaCierres} setCierres={setCajaCierres} recolecciones={cajaRecolecciones} setRecolecciones={setCajaRecolecciones} solicitudesBorrado={cajaSolicitudesBorrado} setSolicitudesBorrado={setCajaSolicitudesBorrado} puedeRecoleccion={puede(user, "caja.recoleccion.registrar")} soloLectura={!puede(user, "caja.registrar")} isMobile={isMobile} turnosAsignaciones={turnosAsignaciones} turnosHorarios={turnosHorarios} lideres={juntaLideres}/> : elegirTiendaPantalla("Elige la tienda para ver su caja"));
+      if(tab==="caja" && puede(user, "caja.ver")) return conSelectorMet(tiendaActiva ? <VentasCajaScreen onIrAVenta={irAVentaSinSiigo} tiendaActiva={tiendaActiva} user={user} stores={stores} users={users} ventas={ventas} ventasItems={ventasItems} ventasAbonos={ventasAbonos} ventasAjustes={ventasAjustes} gastos={cajaGastos} setGastos={setCajaGastos} aperturas={cajaAperturas} setAperturas={setCajaAperturas} cierres={cajaCierres} setCierres={setCajaCierres} recolecciones={cajaRecolecciones} setRecolecciones={setCajaRecolecciones} solicitudesBorrado={cajaSolicitudesBorrado} setSolicitudesBorrado={setCajaSolicitudesBorrado} puedeRecoleccion={puede(user, "caja.recoleccion.registrar")} soloLectura={!puede(user, "caja.registrar")} isMobile={isMobile} turnosAsignaciones={turnosAsignaciones} turnosHorarios={turnosHorarios} lideres={juntaLideres}/> : elegirTiendaPantalla("Elige la tienda para ver su caja"));
       // Cuenta de tienda (27 nov 2026): Externas e Internas se eligen abajo, en el dock (ya no con
       // botones arriba dentro de la pantalla).
       if(tab==="op_externas" && puedeOper(user, "operaciones.ver")) return <OperacionesExternasScreen {...propsOperaciones}/>;
@@ -19323,7 +19399,7 @@ export default function App() {
         if(tab==="registrar" && puede(user, "ventas.registrar.ver")) return <VentasRegistrarScreen ordenACobrar={ordenACobrar} onOrdenCobrada={ordenCobrada} opAvisos={opEstado==="listo" ? opExternas : opCampana} onIrAOrden={(tipo,id)=>{ setOpFoco({ tipo, id, t:Date.now() }); if(!esCuentaTienda(user)) setArea("operaciones"); setTab(tipo==="int"?"op_internas":"op_externas"); }} tiendaActiva={tiendaActiva} onVerLista={()=>setTab("lista")} user={user} stores={stores} users={users} records={records} ventas={ventas} setVentas={setVentas} ventasItems={ventasItems} setVentasItems={setVentasItems} ventasAbonos={ventasAbonos} setVentasAbonos={setVentasAbonos} ventasAjustes={ventasAjustes} setVentasAjustes={setVentasAjustes} metas={ventasMetas} esAdmin={esAdminDeVentas(user)} soloLectura={!puede(user, "ventas.registrar.guardar")} isMobile={isMobile}/>;
         if(tab==="lista" && puede(user, "ventas.lista.ver")) return conSelectorLista(<VentasListaScreen key={listaPedido?.t||"lista"} pedido={listaPedido} user={user} stores={stores} users={users} records={records} ventas={ventas} setVentas={setVentas} ventasItems={ventasItems} setVentasItems={setVentasItems} ventasAbonos={ventasAbonos} setVentasAbonos={setVentasAbonos} ajustes={ventasAjustes} setAjustes={setVentasAjustes} metas={ventasMetas} esAdmin={esAdminDeVentas(user)} soloLectura={ventasSoloLectura(user)}/>);
         if(tab==="metricas" && puede(user, "ventas.metricas.ver")) return conSelectorMet(<VentasMetricasScreen vistaMet={vistaMet} onVerListaHoy={verListaHoy} user={user} stores={stores} users={users} records={records} ventas={ventas} ventasItems={ventasItems} ventasAbonos={ventasAbonos} ventasAjustes={ventasAjustes} metas={ventasMetas} setMetas={setVentasMetas} metasAsesor={ventasMetasAsesor} setMetasAsesor={setVentasMetasAsesor} esAdmin={esAdminDeVentas(user)} puedeAsignarMetas={puede(user, "ventas.metas.asignar")} isMobile={isMobile} turnosAsignaciones={turnosAsignaciones} turnosGlobales={turnosGlobales}/>);
-        if(tab==="caja" && puede(user, "caja.ver")) return conSelectorMet(tiendaActiva ? <VentasCajaScreen tiendaActiva={tiendaActiva} user={user} stores={stores} users={users} ventas={ventas} ventasItems={ventasItems} ventasAbonos={ventasAbonos} ventasAjustes={ventasAjustes} gastos={cajaGastos} setGastos={setCajaGastos} aperturas={cajaAperturas} setAperturas={setCajaAperturas} cierres={cajaCierres} setCierres={setCajaCierres} recolecciones={cajaRecolecciones} setRecolecciones={setCajaRecolecciones} solicitudesBorrado={cajaSolicitudesBorrado} setSolicitudesBorrado={setCajaSolicitudesBorrado} puedeRecoleccion={puede(user, "caja.recoleccion.registrar")} soloLectura={!puede(user, "caja.registrar")} isMobile={isMobile} turnosAsignaciones={turnosAsignaciones} turnosHorarios={turnosHorarios} lideres={juntaLideres}/> : elegirTiendaPantalla("Elige la tienda para ver su caja"));
+        if(tab==="caja" && puede(user, "caja.ver")) return conSelectorMet(tiendaActiva ? <VentasCajaScreen onIrAVenta={irAVentaSinSiigo} tiendaActiva={tiendaActiva} user={user} stores={stores} users={users} ventas={ventas} ventasItems={ventasItems} ventasAbonos={ventasAbonos} ventasAjustes={ventasAjustes} gastos={cajaGastos} setGastos={setCajaGastos} aperturas={cajaAperturas} setAperturas={setCajaAperturas} cierres={cajaCierres} setCierres={setCajaCierres} recolecciones={cajaRecolecciones} setRecolecciones={setCajaRecolecciones} solicitudesBorrado={cajaSolicitudesBorrado} setSolicitudesBorrado={setCajaSolicitudesBorrado} puedeRecoleccion={puede(user, "caja.recoleccion.registrar")} soloLectura={!puede(user, "caja.registrar")} isMobile={isMobile} turnosAsignaciones={turnosAsignaciones} turnosHorarios={turnosHorarios} lideres={juntaLideres}/> : elegirTiendaPantalla("Elige la tienda para ver su caja"));
       } else if(a==="operaciones"){
         if(tab==="op_externas" && puedeOper(user, "operaciones.ver")) return <OperacionesExternasScreen {...propsOperaciones}/>;
         if(tab==="op_internas" && puedeOper(user, "operaciones.ver")) return <OperacionesInternasScreen {...propsOperaciones}/>;
@@ -19526,6 +19602,8 @@ export default function App() {
     : (id==="turnos" && esAsistenciaAdmin && !puede(user, "turnos.ver")) ? setTab(inicioAsistencia(user)) : setTab(id);
   const irAOrdenDesdeAviso = (tipo,id)=>{ setRegistrarAbierto(false); setOpFoco({ tipo, id, t:Date.now() }); if(!esCuentaTienda(user)) setArea("operaciones"); setTab(tipo==="int"?"op_internas":"op_externas"); };
   // Desde la campana: abre Lista de ventas con ese Flexipago buscado y desplegado.
+  // Ir a una venta sin N.º Siigo (campana y Caja): abre la Lista con esa venta desplegada.
+  const irAVentaSinSiigo = (v) => { setRegistrarAbierto(false); if(!esCuentaTienda(user)) setArea("ventas"); setListaPedido({ tienda:v.tienda_id, abrir:`v-${v.id}`, t:Date.now() }); setTab("lista"); };
   const irAFlexipagoDesdeAviso = (v) => { setRegistrarAbierto(false); if(!esCuentaTienda(user)) setArea("ventas"); setListaPedido({ tienda:v.tienda_id, busqueda:v.cliente_documento||v.cliente_nombre||v.numero_factura||"", soloFlex:true, abrir:`v-${v.id}`, t:Date.now() }); setTab("lista"); };
   // Una sola campana para todo (Ventas + Operaciones), igual en todas las áreas.
   const verOperCampana = !!user && puedeOper(user, "operaciones.ver");
@@ -19560,7 +19638,7 @@ export default function App() {
         verFlex={puede(user, "ventas.lista.ver")}
         ops={verOperCampana ? (opEstado==="listo" ? opExternas : opCampana) : []}
         sols={verOperCampana && !esCuentaTienda(user) ? (opEstado==="listo" ? opInternas : opCampanaInt) : []}
-        onIrAOrden={irAOrdenDesdeAviso} onIrAFlexipago={irAFlexipagoDesdeAviso} extraGrupos={capsulaGrupos}/>
+        onIrAOrden={irAOrdenDesdeAviso} onIrAFlexipago={irAFlexipagoDesdeAviso} onIrAVenta={irAVentaSinSiigo} extraGrupos={capsulaGrupos}/>
     </FlexiAvisosContext.Provider>
   );
   // Ventana de Registrar venta como "nube" que sale del + (22 nov 2026). El dibujo de la nube es
