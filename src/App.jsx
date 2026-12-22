@@ -14981,7 +14981,6 @@ function CapsulaPanel({ cap, user, datos, setAperturas, setRespuestas, onCerrar,
               </div>
               <div style={{ border:`1px solid ${C.border}`, borderRadius:16, padding:"10px 14px 6px" }}>
                 <div style={{ fontSize:14.5, fontWeight:800, color:C.text, marginBottom:2 }}>🏆 Para ver la respuesta correcta</div>
-                {paso(true, "Responder", null, "r")}
                 {paso(pasoEquipo, pasoEquipo ? `${av.n} de ${av.total} respondieron` : `Faltan ${faltan} ${faltan===1?"persona":"personas"} por responder`,
                   !pasoEquipo && <div style={{ display:"flex", alignItems:"center", gap:8, marginTop:6 }}>
                     <div style={{ flex:1, height:7, borderRadius:99, background:C.surfaceHover, overflow:"hidden" }}><div style={{ width:`${pctEquipo}%`, height:"100%", borderRadius:99, background:"linear-gradient(90deg,#1DB989,#13A0A6)" }}/></div>
