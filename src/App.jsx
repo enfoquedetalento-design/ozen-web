@@ -7372,7 +7372,14 @@ function NotaCreditoCard({ ajuste, venta, ventasItems, desplegable = true, soloD
     </div>
   );
 
-  if(soloDetalle) return <div style={{ padding:"12px 14px", background:"#fff", border:`1px solid ${C.border}`, borderRadius:12 }}>{infoFacturaOriginal}</div>;
+  // Nota escrita al aplicar la Notacrédito (queda en ajuste.motivo; las viejas con "Nota crédito: ").
+  const notaNc = String(ajuste.motivo||"").replace(/^Nota crédito:?\s*/i,"").trim();
+  if(soloDetalle) return (
+    <div style={{ padding:"12px 14px", background:"#fff", border:`1px solid ${C.border}`, borderRadius:12 }}>
+      {notaNc && <div style={{ display:"flex", gap:8, alignItems:"flex-start", fontFamily:font.body, fontSize:12.5, color:C.text, overflowWrap:"anywhere", whiteSpace:"pre-wrap", marginBottom:8 }}><span style={{ color:C.textMuted, fontWeight:700, flexShrink:0 }}>Nota</span><span>{notaNc}</span></div>}
+      {infoFacturaOriginal}
+    </div>
+  );
   if(!desplegable){
     return (
       <Card p="10px 14px" style={{ borderLeft:`3px solid ${tipoColor}` }}>
