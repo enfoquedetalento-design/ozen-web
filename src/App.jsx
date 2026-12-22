@@ -14839,7 +14839,7 @@ const capsulaCopiaPregunta = (p, cursos, lecciones) => ({
 // Ventana "Cápsula de pregunta" (rediseño 18 dic 2026): encabezado verde agua con el cerebro y la
 // chispa, cronómetro, opciones con letra, "¡Respuesta guardada!" con el avance del equipo, y al
 // revelarse la correcta, la explicación y el top con medallas.
-function CapsulaPanel({ cap, user, datos, setAperturas, setRespuestas, onCerrar, alResponder, isMobile }) {
+function CapsulaPanel({ cap, user, datos, setAperturas, setRespuestas, onCerrar, alResponder, isMobile, lista=[], onIr }) {
   const q = cap.pregunta || {};
   const opciones = Array.isArray(q.opciones) ? q.opciones : [];
   const [orden] = useState(()=>barajar(opciones.map((_,i)=>i)));
@@ -14854,12 +14854,16 @@ function CapsulaPanel({ cap, user, datos, setAperturas, setRespuestas, onCerrar,
     supabase.from("capsula_respuestas").select("*").eq("capsula_id",cap.id).then(({ data })=>{ if(Array.isArray(data)) setRespuestas(prev=>[...prev.filter(r=>r.capsula_id!==cap.id), ...data]); }, ()=>{});
     supabase.from("capsula_aperturas").select("*").eq("capsula_id",cap.id).then(({ data })=>{ if(Array.isArray(data)) setAperturas(prev=>[...prev.filter(r=>r.capsula_id!==cap.id), ...data]); }, ()=>{});
   }, [cap.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(()=>{
-    if(mia || !abierta) return;
-    if((datos.aperturas||[]).some(a=>a.capsula_id===cap.id && a.usuario_id===uid)) return;
+  // El tiempo arranca con «Iniciar» (ahí se guarda la apertura). Si ya la había iniciado antes, sigue contando desde esa vez.
+  const miApertura = (datos.aperturas||[]).find(a=>a.capsula_id===cap.id && a.usuario_id===uid);
+  const [t0Local, setT0Local] = useState(null);
+  const iniciado = t0Local!=null || !!miApertura;
+  const iniciar = () => {
+    const t = new Date().getTime(); setT0Local(t); setAhora(t);
+    if(miApertura) return;
     supabase.from("capsula_aperturas").insert({ capsula_id:cap.id, usuario_id:uid }).select().single()
-      .then(({ data })=>{ if(data) setAperturas(prev=>[...prev, data]); }, ()=>{});
-  }, [cap.id]); // eslint-disable-line react-hooks/exhaustive-deps
+      .then(({ data })=>{ if(data) setAperturas(prev=>[...prev.filter(a=>!(a.capsula_id===cap.id && a.usuario_id===uid)), data]); }, ()=>{});
+  };
   const multiple = q.tipo==="multiple";
   const enviar = async (sel) => {
     if(guardando || !sel.length) return;
@@ -14884,15 +14888,15 @@ function CapsulaPanel({ cap, user, datos, setAperturas, setRespuestas, onCerrar,
   const miPos = mia?.acierto ? top.findIndex(r=>r.usuario_id===uid)+1 : 0;
   const miTiempo = mia ? capsulaTiempos(cap, [mia], datos.aperturas)[0]?.ms : null;
   // Cronómetro visible mientras se responde (el tiempo que cuenta para el top sale del servidor).
-  const [t0] = useState(()=>Date.now());
   const [ahora, setAhora] = useState(()=>Date.now());
-  const corriendo = !mia && abierta;
+  const t0 = t0Local ?? (miApertura ? Date.parse(miApertura.created_at) : ahora);
+  const corriendo = !mia && abierta && iniciado;
   useEffect(()=>{ if(!corriendo) return; const id = setInterval(()=>setAhora(Date.now()), 250); return ()=>clearInterval(id); }, [corriendo]);
   const seg = Math.max(0, Math.floor((ahora - t0)/1000));
   const VERDE = "#13A0A6", VERDE_SUAVE = "rgba(19,160,166,0.10)";
   const letra = (k) => String.fromCharCode(65+k);
   const opcion = (i, k, estado) => {
-    const col = estado==="ok" ? C.green : estado==="ko" ? C.red : null, on = elegidas.includes(i);
+    const col = estado==="ok" ? C.green : estado==="ko" ? C.red : null, on = (mia?.elegidas || elegidas).includes(i);
     const puedeTocar = !mia && abierta && !guardando;
     return (
       <button key={i} disabled={!puedeTocar} onClick={puedeTocar ? ()=>{ if(multiple) setElegidas(s=>s.includes(i)?s.filter(x=>x!==i):[...s,i]); else { setElegidas([i]); enviar([i]); } } : undefined}
@@ -14905,6 +14909,24 @@ function CapsulaPanel({ cap, user, datos, setAperturas, setRespuestas, onCerrar,
       </button>
     );
   };
+  // Atrás / adelante entre cápsulas (no mientras se está respondiendo la de antes del almuerzo).
+  const posLista = lista.findIndex(c=>c.id===cap.id);
+  const navOk = !!onIr && !alResponder && posLista>=0;
+  const navPrev = navOk && posLista>0 ? lista[posLista-1] : null;
+  const navNext = navOk && posLista<lista.length-1 ? lista[posLista+1] : null;
+  const navBtn = { width:26, height:26, padding:0, borderRadius:"50%", border:"none", background:"rgba(255,255,255,0.22)", color:"#fff", cursor:"pointer", fontSize:17, fontWeight:800, lineHeight:1, display:"grid", placeItems:"center", flexShrink:0 };
+  const faltan = Math.max(0, Math.ceil(CAPSULA_PCT_REVELAR*av.total - 1e-9) - av.n);
+  const pasoEquipo = av.pct >= CAPSULA_PCT_REVELAR;
+  const pasoSalida = capsulaSalidaMarcada(user, cap.fecha, datos.records);
+  const paso = (hecho, texto, extra, key) => (
+    <div key={key} style={{ display:"flex", gap:10, alignItems:"flex-start", padding:"7px 0" }}>
+      <span style={{ width:24, height:24, borderRadius:"50%", flexShrink:0, display:"grid", placeItems:"center", fontSize:13, fontWeight:800, background:hecho?VERDE:"#fff", color:"#fff", border:hecho?"none":`2px solid ${C.border}`, boxSizing:"border-box" }}>{hecho?"✓":""}</span>
+      <div style={{ flex:1, minWidth:0, paddingTop:2 }}>
+        <div style={{ fontSize:14, fontWeight:hecho?600:700, color:hecho?C.textMuted:C.text }}>{texto}</div>
+        {extra}
+      </div>
+    </div>
+  );
   const medalla = (i) => i===0 ? "🥇" : i===1 ? "🥈" : i===2 ? "🥉" : String(i+1);
   const pctEquipo = av.total ? Math.min(100, Math.round(av.n*100/av.total)) : 0;
   return createPortal(
@@ -14924,12 +14946,21 @@ function CapsulaPanel({ cap, user, datos, setAperturas, setRespuestas, onCerrar,
             </span>
             <div style={{ minWidth:0 }}>
               <div style={{ fontSize:isMobile?19:21, fontWeight:800, letterSpacing:"-0.01em", lineHeight:1.1 }}>Cápsula de pregunta</div>
-              <div style={{ fontSize:12.5, opacity:0.9, marginTop:4, textTransform:"capitalize" }}>{fmtDiaCapsula(cap.fecha)}{q.curso ? <span style={{ textTransform:"none" }}> · {q.curso}</span> : null}</div>
+              <div style={{ display:"flex", alignItems:"center", gap:6, fontSize:12.5, marginTop:4 }}>
+                {navPrev && <button onClick={()=>onIr(navPrev.id)} aria-label="Cápsula anterior" style={navBtn}>‹</button>}
+                <span style={{ opacity:0.9, textTransform:"capitalize" }}>{fmtDiaCapsula(cap.fecha)}{q.curso ? <span style={{ textTransform:"none" }}> · {q.curso}</span> : null}</span>
+                {navNext && <button onClick={()=>onIr(navNext.id)} aria-label="Cápsula siguiente" style={navBtn}>›</button>}
+              </div>
             </div>
           </div>
           {corriendo && <div style={{ position:"relative", display:"inline-flex", alignItems:"center", gap:6, marginTop:12, background:"rgba(255,255,255,0.2)", borderRadius:99, padding:"4px 11px", fontFamily:font.mono, fontSize:12.5, fontWeight:700 }}>⏱ {Math.floor(seg/60)}:{String(seg%60).padStart(2,"0")}</div>}
         </div>
         <div style={{ padding:isMobile?"16px 16px calc(20px + env(safe-area-inset-bottom, 0px))":"18px 22px 22px" }}>
+          {!mia && abierta && !iniciado ? (
+            <div style={{ textAlign:"center", padding:"18px 6px 8px" }}>
+              <button onClick={iniciar} className="ozen-capsula-opcion" style={{ width:"100%", maxWidth:280, padding:"16px", borderRadius:18, border:"none", cursor:"pointer", background:"linear-gradient(135deg,#1DB989,#13A0A6)", color:"#fff", fontFamily:font.body, fontSize:18, fontWeight:800, boxShadow:"0 10px 22px -10px rgba(19,160,166,0.8)" }}>⏱ Iniciar</button>
+            </div>
+          ) : <>
           <div style={{ fontSize:17, fontWeight:700, color:C.text, lineHeight:1.35, marginBottom:12 }}>{q.enunciado}</div>
           {q.imagen_url && <img src={q.imagen_url} alt="" style={{ width:"100%", maxHeight:230, objectFit:"contain", borderRadius:14, border:`1px solid ${C.border}`, marginBottom:12, background:C.surfaceAlt }}/>}
           {!mia && abierta ? (
@@ -14942,16 +14973,21 @@ function CapsulaPanel({ cap, user, datos, setAperturas, setRespuestas, onCerrar,
             </>
           ) : !revelada ? (
             <>
+              <div style={{ fontSize:11.5, fontWeight:700, letterSpacing:"0.08em", textTransform:"uppercase", color:C.textMuted, marginBottom:6 }}>Tu respuesta</div>
               {orden.map((i,k)=>mia?.elegidas?.includes(i) ? opcion(i,k) : null)}
-              <div style={{ textAlign:"center", padding:"14px 6px 4px" }}>
-                <div style={{ width:56, height:56, margin:"0 auto 10px", borderRadius:"50%", background:VERDE_SUAVE, color:VERDE, display:"grid", placeItems:"center", fontSize:28, fontWeight:800 }}>✓</div>
-                <div style={{ fontSize:18, fontWeight:800, color:C.text }}>¡Respuesta guardada!</div>
-                {miTiempo!=null && <div style={{ display:"inline-block", marginTop:6, fontFamily:font.mono, fontSize:12.5, fontWeight:700, color:VERDE, background:VERDE_SUAVE, borderRadius:99, padding:"3px 10px" }}>⏱ {fmtSegundos(miTiempo)}</div>}
-                <div style={{ marginTop:14, textAlign:"left" }}>
-                  <div style={{ display:"flex", justifyContent:"space-between", fontSize:12.5, color:C.textMuted, marginBottom:5 }}><span>Equipo</span><span>{av.n} de {av.total}</span></div>
-                  <div style={{ height:8, borderRadius:99, background:C.surfaceHover, overflow:"hidden" }}><div style={{ width:`${pctEquipo}%`, height:"100%", borderRadius:99, background:"linear-gradient(90deg,#1DB989,#13A0A6)" }}/></div>
-                  <div style={{ fontSize:12.5, color:C.textSub, marginTop:10, textAlign:"center" }}>🏆 Resultado y top: {user.role==="advisor" ? "al marcar tu salida" : `cuando responda el ${Math.round(CAPSULA_PCT_REVELAR*100)} %`}</div>
-                </div>
+              <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", gap:10, background:VERDE_SUAVE, borderRadius:14, padding:"10px 13px", margin:"6px 0 14px" }}>
+                <span style={{ fontSize:15, fontWeight:800, color:VERDE }}>✓ ¡Respuesta guardada!</span>
+                {miTiempo!=null && <span style={{ fontFamily:font.mono, fontSize:12.5, fontWeight:700, color:VERDE }}>⏱ {fmtSegundos(miTiempo)}</span>}
+              </div>
+              <div style={{ border:`1px solid ${C.border}`, borderRadius:16, padding:"10px 14px 6px" }}>
+                <div style={{ fontSize:14.5, fontWeight:800, color:C.text, marginBottom:2 }}>🏆 Para ver la respuesta correcta</div>
+                {paso(true, "Responder", null, "r")}
+                {paso(pasoEquipo, pasoEquipo ? `${av.n} de ${av.total} respondieron` : `Faltan ${faltan} ${faltan===1?"persona":"personas"} por responder`,
+                  !pasoEquipo && <div style={{ display:"flex", alignItems:"center", gap:8, marginTop:6 }}>
+                    <div style={{ flex:1, height:7, borderRadius:99, background:C.surfaceHover, overflow:"hidden" }}><div style={{ width:`${pctEquipo}%`, height:"100%", borderRadius:99, background:"linear-gradient(90deg,#1DB989,#13A0A6)" }}/></div>
+                    <span style={{ fontFamily:font.mono, fontSize:12, color:C.textMuted }}>{av.n} de {av.total}</span>
+                  </div>, "e")}
+                {user.role==="advisor" && paso(pasoSalida, "Marcar tu salida", null, "s")}
               </div>
             </>
           ) : (
@@ -14979,6 +15015,7 @@ function CapsulaPanel({ cap, user, datos, setAperturas, setRespuestas, onCerrar,
               </div>
             </>
           )}
+          </>}
         </div>
       </div>
     </div>, document.body);
@@ -15249,6 +15286,23 @@ function CapsulaBurbuja({ estado, onClick, isMobile, bottom }) {
 }
 
 // Escuela OZEN › Cápsulas: programar (con las preguntas más falladas de sugerencia) e historial.
+// Vista previa de una pregunta (opciones con la correcta marcada, imagen y explicación) para programar o revisar cápsulas.
+function CapsulaPreguntaVista({ q }) {
+  const ops = Array.isArray(q?.opciones) ? q.opciones : [];
+  const ok = Array.isArray(q?.correctas) ? q.correctas : [];
+  return (
+    <div style={{ fontFamily:font.body, marginTop:8 }}>
+      {q?.imagen_url && <img src={q.imagen_url} alt="" style={{ display:"block", width:"100%", maxHeight:200, objectFit:"contain", borderRadius:10, border:`1px solid ${C.border}`, background:C.surfaceAlt, marginBottom:8 }}/>}
+      {ops.map((o,i)=>{ const bien = ok.includes(i); return (
+        <div key={i} style={{ display:"flex", gap:8, alignItems:"flex-start", padding:"6px 9px", borderRadius:8, marginBottom:4, fontSize:13, lineHeight:1.3, background:bien?`${C.green}14`:C.surfaceAlt, color:bien?C.green:C.text, fontWeight:bien?700:500, border:`1px solid ${bien?C.green+"55":"transparent"}` }}>
+          <span style={{ width:14, flexShrink:0 }}>{bien?"✓":"·"}</span><span style={{ flex:1, minWidth:0, overflowWrap:"anywhere" }}>{o}</span>
+        </div>
+      ); })}
+      {q?.explicacion && <div style={{ fontSize:12.5, color:C.textSub, lineHeight:1.4, marginTop:6 }}>💡 {q.explicacion}</div>}
+    </div>
+  );
+}
+
 function CapsulasAdminScreen({ user, users, cursos, lecciones, preguntas, intentos, capsulas, setCapsulas, aperturas, respuestas, asignaciones, isMobile }) {
   const fechasUsadas = new Set((capsulas||[]).map(c=>c.fecha));
   const primeraLibre = (()=>{ const d = new Date(todayStr+"T12:00:00"); for(let i=0;i<60;i++){ const f=fmt(d); if(!fechasUsadas.has(f)) return f; d.setDate(d.getDate()+1); } return todayStr; })();
@@ -15290,8 +15344,8 @@ function CapsulasAdminScreen({ user, users, cursos, lecciones, preguntas, intent
   return (
     <div>
       <PageHeader title="Cápsulas" subtitle="Una pregunta de repaso por día"/>
-      <div style={{ display:"grid", gridTemplateColumns:isMobile?"1fr":"minmax(300px,1fr) minmax(300px,1fr)", gap:14, alignItems:"start" }}>
-        <Card p="16px 18px">
+      <div style={{ display:"grid", gridTemplateColumns:isMobile?"minmax(0,1fr)":"minmax(0,1fr) minmax(0,1fr)", gap:14, alignItems:"start", minWidth:0 }}>
+        <Card p={isMobile?"14px 14px":"16px 18px"} style={{ minWidth:0 }}>
           <div style={{ fontFamily:font.body, fontSize:15, fontWeight:700, color:C.text, marginBottom:10 }}>Nueva cápsula</div>
           <Field label="Día" type="date" value={fecha} onChange={setFecha}/>
           <Field label="Pregunta" value={busca} onChange={setBusca} placeholder="Buscar en los cursos"/>
@@ -15300,8 +15354,9 @@ function CapsulasAdminScreen({ user, users, cursos, lecciones, preguntas, intent
               <div key={p.id} onClick={()=>setSel(on?null:p)} style={{ display:"flex", gap:10, alignItems:"flex-start", padding:"9px 11px", borderRadius:10, cursor:"pointer", border:`1px solid ${on?C.goldDark:C.border}`, background:on?C.surfaceHover:"#fff", fontFamily:font.body }}>
                 <span style={{ fontFamily:font.mono, fontSize:12, fontWeight:700, minWidth:38, color:pc==null?C.textMuted:pc<50?C.red:pc<75?C.amber:C.green }}>{pc==null?"—":`${pc}%`}</span>
                 <div style={{ flex:1, minWidth:0 }}>
-                  <div style={{ fontSize:13, color:C.text, fontWeight:on?700:500, lineHeight:1.3 }}>{p.enunciado}</div>
+                  <div style={{ fontSize:13, color:C.text, fontWeight:on?700:500, lineHeight:1.3, overflowWrap:"anywhere" }}>{p.enunciado}</div>
                   <div style={{ fontSize:11.5, color:C.textMuted, marginTop:2 }}>{nombreCurso(p)}{usadas.has(p.id)?" · ya usada":""}</div>
+                  {on && <CapsulaPreguntaVista q={capsulaCopiaPregunta(p, cursos, lecciones)}/>}
                 </div>
               </div>
             ); })}
@@ -15310,7 +15365,7 @@ function CapsulasAdminScreen({ user, users, cursos, lecciones, preguntas, intent
           <Btn full onClick={programar} disabled={!sel||!fecha||guardando}>{guardando?"Guardando...":"Programar"}</Btn>
           {error && <div style={{ fontFamily:font.body, fontSize:13, color:C.red, marginTop:8 }}>{error}</div>}
         </Card>
-        <Card p="10px 16px">
+        <Card p={isMobile?"10px 14px":"10px 16px"} style={{ minWidth:0 }}>
           {lista.length===0 && <VacioCapacitacion>Todavía no hay cápsulas.</VacioCapacitacion>}
           {lista.map((c,i)=>{
             const av = capsulaAvance(c, users, asignaciones, respuestas), top = capsulaTop(c, respuestas, aperturas), resps = capsulaTiempos(c, respuestas, aperturas);
@@ -15318,7 +15373,7 @@ function CapsulasAdminScreen({ user, users, cursos, lecciones, preguntas, intent
             return (
               <div key={c.id} style={{ borderTop:i?`1px solid ${C.border}`:"none", padding:"10px 0" }}>
                 <div onClick={()=>setAbierta(on?null:c.id)} style={{ display:"flex", justifyContent:"space-between", gap:10, alignItems:"center", cursor:"pointer", fontFamily:font.body }}>
-                  <div style={{ minWidth:0 }}>
+                  <div style={{ minWidth:0, flex:1 }}>
                     <div style={{ fontSize:13.5, fontWeight:700, color:C.text, textTransform:"capitalize" }}>{fmtDiaCapsula(c.fecha)}</div>
                     <div style={{ fontSize:12.5, color:C.textMuted, marginTop:2, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:on?"normal":"nowrap" }}>{c.pregunta?.enunciado}</div>
                   </div>
@@ -15326,6 +15381,8 @@ function CapsulasAdminScreen({ user, users, cursos, lecciones, preguntas, intent
                 </div>
                 {on && (
                   <div style={{ marginTop:8, fontFamily:font.body }}>
+                    <CapsulaPreguntaVista q={c.pregunta}/>
+                    <div style={{ height:1, background:C.border, margin:"10px 0 4px" }}/>
                     {resps.length===0 ? <div style={{ fontSize:13, color:C.textMuted }}>Sin respuestas</div> :
                       [...resps].sort((a,b)=>(b.acierto-a.acierto) || (a.ms??1e13)-(b.ms??1e13)).map(r=>(
                         <div key={r.id} style={{ display:"flex", gap:10, alignItems:"center", padding:"5px 0", fontSize:13 }}>
@@ -19406,8 +19463,10 @@ export default function App() {
   const capHoy = capsulaPuedeResponder(user) ? (capsulas||[]).find(c=>c.fecha===todayStr) || null : null;
   const capMiaHoy = capHoy ? capsulaRespuestas.find(r=>r.capsula_id===capHoy.id && r.usuario_id===String(user.id)) : null;
   const capsulaCtxVal = { pendienteHoy: !!capHoy && !capMiaHoy, abrirHoy:(alResponder)=>{ if(capHoy) setCapsulaAbierta({ id:capHoy.id, alResponder }); }, alSalir:()=>{ if(capHoy) setTimeout(()=>setCapsulaAbierta({ id:capHoy.id }), 600); } };
+  const capsulaLista = (capsulas||[]).filter(c=>c.fecha<=todayStr).sort((x,y)=>x.fecha<y.fecha?-1:x.fecha>y.fecha?1:0);
   const capsulaAbiertaObj = !!user && capsulaAbierta && (capsulas||[]).find(c=>c.id===capsulaAbierta.id);
   const capsulaVentana = capsulaAbiertaObj && <CapsulaPanel key={capsulaAbiertaObj.id} cap={capsulaAbiertaObj} user={user} datos={capDatos} setAperturas={setCapsulaAperturas} setRespuestas={setCapsulaRespuestas} isMobile={isMobile} onCerrar={()=>setCapsulaAbierta(null)}
+    lista={capsulaLista} onIr={(id)=>setCapsulaAbierta({ id })}
     alResponder={capsulaAbierta.alResponder ? ()=>{ const seguir = capsulaAbierta.alResponder; setCapsulaAbierta(null); seguir(); } : null}/>;
   // Botón flotante de Sugerencias (abajo a la izquierda; la cápsula va a la derecha). No aparece en «Ver como»: ahí nada se guarda.
   const sugerenciasBoton = !!user && !verComo && puede(user, "sugerencias.enviar") && <SugerenciasFlotante user={user} donde={{ area, tab }} isMobile={isMobile} bottom={isMobile ? altoAbajo+12 : 24}/>;
