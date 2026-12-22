@@ -8415,6 +8415,12 @@ function VentaCard({ inicialExpandido, sinEncabezado, venta, stores, user, esAdm
             <div style={{ padding:14, color:C.textMuted, fontFamily:font.body, fontSize:12 }}>Cargando...</div>
           ) : (
             <>
+              {/* Nota que se escribió al registrar la venta (22 dic 2026: antes no se veía en la Lista). */}
+              {v.observacion && !editando && (
+                <div style={{ display:"flex", gap:8, alignItems:"flex-start", background:C.surfaceAlt, border:`1px solid ${C.border}`, borderRadius:9, padding:"8px 11px", margin:"8px 0 10px", fontFamily:font.body, fontSize:12.5, color:C.text, overflowWrap:"anywhere", whiteSpace:"pre-wrap" }}>
+                  <span style={{ color:C.textMuted, fontWeight:700, flexShrink:0 }}>Nota</span><span>{v.observacion}</span>
+                </div>
+              )}
               {ventaFaltaSiigo(v, ventasItems, ventasAbonos) && (
                 <div style={{ background:C.redDim, border:`1px solid ${C.red}44`, borderRadius:9, padding:"10px 12px", margin:"8px 0 10px" }}>
                   <div style={{ fontFamily:font.body, fontSize:12.5, fontWeight:700, color:C.red, marginBottom:puedeAqui("ventas.registrar.guardar")?8:0 }}>Falta el N.º de factura (Siigo)</div>
