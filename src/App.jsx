@@ -7006,14 +7006,19 @@ const flexiIdxCierre = (v, valorNeto, abonos) => {
 // pagado por completo. Los servicios solos (arreglo, marcación, grabado) no llevan. Mientras una
 // tienda tenga alguna pendiente no puede hacer cierre de caja (parcial ni definitivo). No cambia
 // ningún número: la venta cuenta en metas, caja y métricas desde que se registra.
+// Solo cuenta desde el 22 dic 2026 (venta normal por su fecha; Flexipago por el día en que se
+// completó): antes el N.º era obligatorio al guardar, así que lo viejo sin número es una excepción
+// (ej. un Flexipago de Jardín Plaza de junio que nunca tuvo factura en Siigo) y no debe bloquear Caja.
+const SIIGO_PENDIENTE_DESDE = "2026-12-22";
 const ventaFaltaSiigo = (v, ventasItems, ventasAbonos) => {
   if(!v || String(v.numero_factura||"").trim()) return false;
   const its = (ventasItems||[]).filter(i=>i.venta_id===v.id);
-  if(!v.es_flexipago) return its.some(i=>i.tipo==="producto");
+  if(!v.es_flexipago) return (v.fecha||"")>=SIIGO_PENDIENTE_DESDE && its.some(i=>i.tipo==="producto");
   const valorNeto = its.filter(i=>i.tipo==="flexipago").reduce((t,i)=>t+Number(i.valor||0)-Number(i.descuento||0),0);
   if(valorNeto<=0) return false;
   const abonos = (ventasAbonos||[]).filter(a=>a.venta_id===v.id).sort((a,b)=> new Date(a.created_at||a.fecha) - new Date(b.created_at||b.fecha));
-  return flexiIdxCierre(v, valorNeto, abonos)>=0;
+  const k = flexiIdxCierre(v, valorNeto, abonos);
+  return k>=0 && (abonos[k].fecha||"")>=SIIGO_PENDIENTE_DESDE;
 };
 // Las de una tienda (o de varias), más viejas primero.
 const ventasSinSiigo = (tiendaIds, ventas, ventasItems, ventasAbonos) => {
