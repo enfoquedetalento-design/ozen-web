@@ -14930,12 +14930,12 @@ function CapsulaPanel({ cap, user, datos, setAperturas, setRespuestas, onCerrar,
   const medalla = (i) => i===0 ? "🥇" : i===1 ? "🥈" : i===2 ? "🥉" : String(i+1);
   const pctEquipo = av.total ? Math.min(100, Math.round(av.n*100/av.total)) : 0;
   return createPortal(
-    <div style={{ position:"fixed", inset:0, zIndex:1300, background:"rgba(26,59,82,0.38)", display:"flex", alignItems:isMobile?"flex-end":"center", justifyContent:"center" }} onClick={onCerrar}>
+    <div style={{ position:"fixed", inset:0, zIndex:1300, background:"rgba(26,59,82,0.38)", display:"flex", alignItems:"center", justifyContent:"center", padding:isMobile?14:20, boxSizing:"border-box" }} onClick={onCerrar}>
       <style>{`@keyframes ozenCapsulaChispaP{0%,100%{opacity:.3;transform:scale(.7) rotate(0)}50%{opacity:1;transform:scale(1.25) rotate(20deg)}}
         @keyframes ozenCapsulaEntra{from{opacity:0;transform:translateY(24px) scale(.97)}to{opacity:1;transform:none}}
         .ozen-capsula-opcion:hover{border-color:${VERDE} !important;background:${VERDE_SUAVE} !important;transform:translateY(-1px)}
         @media (prefers-reduced-motion: reduce){.ozen-capsula-anim{animation:none !important}}`}</style>
-      <div onClick={e=>e.stopPropagation()} className="ozen-capsula-anim" style={{ width:"100%", maxWidth:isMobile?"100%":460, maxHeight:"90vh", overflowY:"auto", background:"#fff", borderRadius:isMobile?"24px 24px 0 0":24, boxShadow:"0 -24px 60px -24px rgba(26,59,82,0.6)", fontFamily:font.body, boxSizing:"border-box", animation:"ozenCapsulaEntra .35s cubic-bezier(.34,1.4,.64,1) both" }}>
+      <div onClick={e=>e.stopPropagation()} className="ozen-capsula-anim" style={{ width:"100%", maxWidth:460, maxHeight:isMobile?"86vh":"90vh", overflowY:"auto", background:"#fff", borderRadius:24, boxShadow:"0 24px 60px -20px rgba(26,59,82,0.6)", fontFamily:font.body, boxSizing:"border-box", animation:"ozenCapsulaEntra .35s cubic-bezier(.34,1.4,.64,1) both" }}>
         <div style={{ position:"relative", background:"linear-gradient(135deg,#1DB989,#13A0A6)", color:"#fff", padding:isMobile?"18px 16px 20px":"20px 22px 22px", overflow:"hidden" }}>
           <span aria-hidden="true" style={{ position:"absolute", right:-40, top:-50, width:170, height:170, borderRadius:"50%", background:"rgba(255,255,255,0.10)" }}/>
           <span aria-hidden="true" style={{ position:"absolute", right:40, bottom:-60, width:110, height:110, borderRadius:"50%", background:"rgba(255,224,102,0.18)" }}/>
@@ -14955,7 +14955,7 @@ function CapsulaPanel({ cap, user, datos, setAperturas, setRespuestas, onCerrar,
           </div>
           {corriendo && <div style={{ position:"relative", display:"inline-flex", alignItems:"center", gap:6, marginTop:12, background:"rgba(255,255,255,0.2)", borderRadius:99, padding:"4px 11px", fontFamily:font.mono, fontSize:12.5, fontWeight:700 }}>⏱ {Math.floor(seg/60)}:{String(seg%60).padStart(2,"0")}</div>}
         </div>
-        <div style={{ padding:isMobile?"16px 16px calc(20px + env(safe-area-inset-bottom, 0px))":"18px 22px 22px" }}>
+        <div style={{ padding:isMobile?"16px 16px 18px":"18px 22px 22px" }}>
           {!mia && abierta && !iniciado ? (
             <div style={{ textAlign:"center", padding:"18px 6px 8px" }}>
               <button onClick={iniciar} className="ozen-capsula-opcion" style={{ width:"100%", maxWidth:280, padding:"16px", borderRadius:18, border:"none", cursor:"pointer", background:"linear-gradient(135deg,#1DB989,#13A0A6)", color:"#fff", fontFamily:font.body, fontSize:18, fontWeight:800, boxShadow:"0 10px 22px -10px rgba(19,160,166,0.8)" }}>⏱ Iniciar</button>
