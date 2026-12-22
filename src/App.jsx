@@ -9705,10 +9705,21 @@ function VentasListaScreen({ user, stores, users, ventas, setVentas, ventasItems
       {asesores.map(a=><LvOpcion key={a.id} on={f.asesores.includes(a.id)} onClick={()=>toggle("asesores", a.id)}>{a.name}</LvOpcion>)}
     </LvFicha>
   );
-  const botonFlex = <button onClick={()=>setFil("soloFlex", !f.soloFlex)} style={lvChipEstilo(f.soloFlex)}>{f.soloFlex && <Icon n="check" s={13} sw={2.6}/>}Flexipagos</button>;
-  // Promociones: un botón por cada promoción que ya tenga ventas marcadas (ej. Black Weekend).
+  // Flexipagos y promociones (Black Weekend, Navidad…) van juntos en un solo desplegable "Tipo"
+  // (22 dic 2026): antes eran botones sueltos y se veían desparramados. Solo salen las promociones
+  // que ya tienen ventas marcadas.
   const promosConVentas = PROMOCIONES.filter(p=>ventas.some(v=>promosDeVenta(v).includes(p.id)));
-  const botonesPromo = promosConVentas.map(p=><button key={p.id} onClick={()=>setFil("promo", f.promo===p.id?"":p.id)} style={lvChipEstilo(f.promo===p.id)}>{f.promo===p.id ? <Icon n="check" s={13} sw={2.6}/> : <span>{p.icono}</span>}{p.label}</button>);
+  const fichaTipo = (
+    <LvFicha label="Tipo" n={(f.soloFlex?1:0)+(f.promo?1:0)} ancho={250}>
+      <LvTituloSec>Tipo de venta</LvTituloSec>
+      <LvOpcion on={f.soloFlex} onClick={()=>setFil("soloFlex", !f.soloFlex)}>Flexipagos</LvOpcion>
+      {promosConVentas.length>0 && <>
+        <div style={{ borderTop:`1px solid ${C.border}`, margin:"8px 0" }}/>
+        <LvTituloSec>Promociones</LvTituloSec>
+        {promosConVentas.map(p=><LvOpcion key={p.id} on={f.promo===p.id} onClick={()=>setFil("promo", f.promo===p.id?"":p.id)}><span>{p.icono}</span>{p.label}</LvOpcion>)}
+      </>}
+    </LvFicha>
+  );
 
   const lineaActivos = activos.length>0 && (
     <div style={{ display:"flex", gap:8, flexWrap:"wrap", alignItems:"center", marginTop:12 }}>
@@ -9754,7 +9765,7 @@ function VentasListaScreen({ user, stores, users, ventas, setVentas, ventasItems
         <div style={{ padding:isMobile?"14px 14px 12px":"18px 20px 14px" }}>
           {buscador}
           <div style={{ display:"flex", gap:8, flexWrap:"wrap", alignItems:"center", marginTop:12 }}>
-            {fichaFecha}{fichaTienda}{fichaAsesor}{botonFlex}{botonesPromo}
+            {fichaFecha}{fichaTienda}{fichaAsesor}{fichaTipo}
           </div>
           {lineaActivos}
         </div>
@@ -11603,6 +11614,25 @@ function SelectorVistas({ opciones, vista, onElegir, compacto, sinMargen }) {
   );
 }
 
+// Lo vendido en UN DÍA por cada asesor (22 dic 2026), con la misma regla de "Meta de hoy"
+// (calcularMetaHoyTienda): producto de las ventas de ese día sin el excedente de Notacrédito +
+// Flexipagos que se completan ese día + Notacrédito de ese día. Así la suma de los asesores da
+// siempre lo mismo que la barra de la tienda. `tiendaId` null = todas las tiendas.
+// Devuelve [{ id, vendido, n }] ordenado de mayor a menor (solo quien tiene algo).
+const vendidoDiaPorAsesor = (tiendaId, fecha, ventas, ventasItems, ventasAjustes, cierresTodos) => {
+  const m = {};
+  const add = (id, valor, n) => { if(!id) return; m[id] = m[id] || { id, vendido:0, n:0 }; m[id].vendido += valor; m[id].n += n; };
+  const deTienda = (v) => !!v && (!tiendaId || v.tienda_id===tiendaId);
+  const delDia = ventas.filter(v=>deTienda(v) && !v.es_flexipago && v.fecha===fecha);
+  const ids = new Set(delDia.map(v=>v.id));
+  const items = (ventasItems||[]).filter(i=>ids.has(i.venta_id));
+  delDia.forEach(v=>{ const tieneProd = items.some(i=>i.venta_id===v.id && i.tipo==="producto"); add(v.vendedor_id, productoNetoSinExcedente(v, items), tieneProd?1:0); });
+  (cierresTodos||[]).filter(c=>c.fechaCierre===fecha && (!tiendaId || c.tiendaId===tiendaId)).forEach(c=>add(c.vendedorId, c.valorNeto, 1));
+  const ventaPorId = {}; ventas.forEach(v=>{ ventaPorId[v.id]=v; });
+  (ventasAjustes||[]).filter(aj=>aj.fecha===fecha && !aj.es_correccion_error).forEach(aj=>{ const v = ventaPorId[aj.venta_id]; if(deTienda(v)) add(v.vendedor_id, Number(aj.diferencia||0), 0); });
+  return Object.values(m).filter(x=>Math.round(x.vendido)!==0 || x.n>0).sort((a,b)=>b.vendido-a.vendido);
+};
+
 // Lo de UN DÍA de una tienda (para la carrera del día y las tarjetas para elegir tienda). Vendido,
 // meta y falta son los de la burbuja de siempre (calcularMetaHoyTienda: productos + Flexipagos que
 // se completan ese día + notas crédito, sin servicios).
@@ -11620,7 +11650,7 @@ const resumenDiaTienda = (tiendaId, fecha, ventas, ventasItems, ventasAbonos, ve
 // tiendas como en una carrera (ordenadas por % de la meta del día). La fecha se cambia para ver
 // cualquier día pasado. Reemplaza la burbuja de progreso de hoy. Compacta a propósito: lo principal
 // de Métricas es lo de abajo.
-function CarreraDelDia({ stores, primera, ventas, ventasItems, ventasAbonos, ventasAjustes, metas, isMobile, onVerLista }) {
+function CarreraDelDia({ stores, users, primera, ventas, ventasItems, ventasAbonos, ventasAjustes, metas, isMobile, onVerLista }) {
   const [fecha, setFecha] = useState(todayStr);
   const cierresTodos = useMemo(()=>calcularCierresFlexipago(ventas, ventasItems, ventasAbonos), [ventas, ventasItems, ventasAbonos]);
   const tiendas = tiendasVenta(stores).filter(t=>!esTiendaOficina(t));
@@ -11665,7 +11695,7 @@ function CarreraDelDia({ stores, primera, ventas, ventasItems, ventasAbonos, ven
           const colPct = pct===null ? C.textMuted : pct>=100 ? C.green : pct>=70 ? C.amber : C.red;
           const propia = t.id===primera;
           return (
-            <div key={t.id} title={`${nombreTiendaCorto(t)}: ${fmtCOP(r.vendido)}${r.meta>0?` de ${fmtCOP(r.meta)}`:""} · ${r.nVentas} ${r.nVentas===1?"venta":"ventas"}${r.nVentas?` · ticket ${fmtCOP(r.ticket)}`:""}${r.abonosFlex>0?` · abonos Flexipago ${fmtCOP(r.abonosFlex)}`:""}`}
+            <div key={t.id} title={`${nombreTiendaCorto(t)}: ${fmtCOP(r.vendido)}${r.meta>0?` de ${fmtCOP(r.meta)}`:""} · ${r.nVentas} ${r.nVentas===1?"venta":"ventas"}${r.nVentas?` · ticket ${fmtCOP(r.ticket)}`:""}${r.abonosFlex>0?` · abonos Flexipago ${fmtCOP(r.abonosFlex)}`:""}${vendidoDiaPorAsesor(t.id, fecha, ventas, ventasItems, ventasAjustes, cierresTodos).map(x=>`\n${(users||[]).find(u=>u.id===x.id)?.name||"Sin asesor"}  ${fmtCOP(x.vendido)}`).join("")}`}
               style={{ display:"grid", gridTemplateColumns:isMobile?`16px minmax(0,1fr) 40px`:`16px 120px minmax(0,1fr) 46px ${anchoValor} 34px`, gridTemplateRows:isMobile?"auto auto":"auto", columnGap:10, rowGap:2, alignItems:"center", minHeight:24, fontFamily:font.mono, fontSize:12, paddingTop:isMobile?3:0, paddingBottom:isMobile?3:0, padding:"0 6px", borderRadius:7, background:propia?hexToRgba(col,0.08):"transparent" }}>
               <span style={{ fontFamily:font.body, fontSize:11, fontWeight:800, color:i===0 && r.vendido>0 ? C.goldDark : C.textMuted, textAlign:"center" }}>{i+1}</span>
               <span style={{ display:"inline-flex", alignItems:"center", gap:6, minWidth:0 }}><PuntoTienda color={col} size={7}/><span style={{ fontFamily:font.body, fontSize:12.5, fontWeight:propia?800:600, color:C.text, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{nombreTiendaCorto(t)}</span>{isMobile && <span style={{ marginLeft:"auto", fontFamily:font.mono, fontSize:11.5, color:C.text, whiteSpace:"nowrap" }}>{fmtCOP(r.vendido)}{r.meta>0 && <span style={{ color:C.textMuted }}> / {fmtCOP(r.meta)}</span>}</span>}</span>
@@ -11728,6 +11758,9 @@ function VentasMetricasScreen({ user, stores, users, ventas, ventasItems, ventas
   // Orden de la tabla "Ventas por asesor": por defecto de mayor a menor venta; se cambia tocando
   // el título de una columna (tocar de nuevo invierte el orden).
   const [ordenAsesores, setOrdenAsesores] = useState({ col:"venta", dir:"desc" });
+  // "Ventas por asesor": lo del mes (como siempre) u "Hoy" (22 dic 2026): lo vendido hoy por cada
+  // asesor, con la regla de Meta de hoy (vendidoDiaPorAsesor). Sin meta del día.
+  const [asesoresPeriodo, setAsesoresPeriodo] = useState("mes");
   // Metas del mes llega TODO plegado (pedido de Santiago: en celular era un chorrero de datos que
   // no se revisa cada vez): sección → "Tiendas" / "Asesores" → cada tienda / cada asesor.
   const [metasAbierto, setMetasAbierto] = useState(false);
@@ -12069,6 +12102,47 @@ function VentasMetricasScreen({ user, stores, users, ventas, ventasItems, ventas
           );
   };
 
+  const selectorPeriodoAsesores = (
+    <span style={{ display:"inline-flex", background:C.surfaceHover, borderRadius:99, padding:3, gap:2 }}>
+      {[["mes","Mes"],["hoy","Hoy"]].map(([k,l])=>(
+        <button key={k} type="button" onClick={()=>setAsesoresPeriodo(k)} style={{ border:"none", cursor:"pointer", borderRadius:99, padding:"5px 13px", fontFamily:font.body, fontSize:12.5, fontWeight:700, background:asesoresPeriodo===k?C.goldDark:"transparent", color:asesoresPeriodo===k?"#fff":C.textSub }}>{l}</button>
+      ))}
+    </span>
+  );
+  const tablaVentasHoyAsesor = (tiendaFiltro) => {
+    const filas = vendidoDiaPorAsesor(tiendaFiltro||null, todayStr, ventas, ventasItems, ventasAjustes, cierresFlexipago)
+      .map(x=>({ ...x, asesor: users.find(u=>u.id===x.id) || { id:x.id, name:"Sin asesor" } }));
+    const tot = filas.reduce((a,x)=>({ vendido:a.vendido+x.vendido, n:a.n+x.n }), { vendido:0, n:0 });
+    const maxV = Math.max(1, ...filas.map(x=>x.vendido));
+    const pie = { padding:"11px 10px", borderTop:`1.5px solid ${C.goldDark}` };
+    return (
+      <div style={{ overflowX:"auto" }}>
+        <table style={{ width:"100%", borderCollapse:"collapse", fontFamily:font.body, fontSize:13.5, color:C.text }}>
+          <thead><tr><th style={{ ...thMet, textAlign:"left" }}>Asesor</th><th style={{ ...thMet, textAlign:"right" }}>Vendido hoy</th><th style={{ ...thMet, textAlign:"right" }}>N.º</th><th style={{ ...thMet, textAlign:"right" }}>Ticket</th></tr></thead>
+          <tbody>
+            {filas.map(x=>(
+              <tr key={x.id}>
+                <td style={tdMet}><span style={{ display:"inline-flex", alignItems:"center", gap:8 }}><FotoPersona persona={x.asesor} size={24}/><b>{x.asesor.name}</b></span><div style={{ height:5, width:isMobile?110:150, background:C.surfaceHover, borderRadius:9, marginTop:6 }}><div style={{ height:"100%", width:`${Math.max(0, x.vendido/maxV*100)}%`, background:C.gold, borderRadius:9 }}/></div></td>
+                <td style={{ ...tdMet, textAlign:"right", fontFamily:font.mono }}>{fmtCOP(x.vendido)}</td>
+                <td style={{ ...tdMet, textAlign:"right", fontFamily:font.mono, color:C.textMuted }}>{x.n}</td>
+                <td style={{ ...tdMet, textAlign:"right", fontFamily:font.mono, color:C.textMuted }}>{x.n?fmtCOP(x.vendido/x.n):"—"}</td>
+              </tr>
+            ))}
+            {filas.length===0 && <tr><td colSpan={4} style={{ padding:16, textAlign:"center", color:C.textMuted }}>Hoy todavía no hay ventas.</td></tr>}
+          </tbody>
+          {filas.length>0 && (
+            <tfoot><tr style={{ fontWeight:700 }}>
+              <td style={pie}>Total</td>
+              <td style={{ ...pie, textAlign:"right", fontFamily:font.mono }}>{fmtCOP(tot.vendido)}</td>
+              <td style={{ ...pie, textAlign:"right", fontFamily:font.mono }}>{tot.n}</td>
+              <td style={{ ...pie, textAlign:"right", fontFamily:font.mono }}>{tot.n?fmtCOP(tot.vendido/tot.n):"—"}</td>
+            </tr></tfoot>
+          )}
+        </table>
+      </div>
+    );
+  };
+
   const dataAsesores = asesores.map(a=>{
     const ventasAsesor = ventasDelMes.filter(v=>v.vendedor_id===a.id);
     const idsAsesor = new Set(ventasAsesor.map(v=>v.id));
@@ -12258,7 +12332,7 @@ function VentasMetricasScreen({ user, stores, users, ventas, ventasItems, ventas
       <PageHeader title="Métricas" subtitle={tiendaSel ? `${stores[tiendaSel]?.name||""} · ${MESES_NOMBRE[mesIdx]} ${anio}` : `Todas las tiendas · ${MESES_NOMBRE[mesIdx]} ${anio}`}/>
       {selectorVistaMet}
       {/* "Carrera del día" (22 nov 2026): reemplaza la burbuja de progreso de hoy; la fecha se puede cambiar. */}
-      <CarreraDelDia stores={stores} primera={esCuentaTienda(user) ? user.tienda_id : tiendaSel} ventas={ventas} ventasItems={ventasItems} ventasAbonos={ventasAbonos} ventasAjustes={ventasAjustes} metas={metas} isMobile={isMobile} onVerLista={onVerListaHoy}/>
+      <CarreraDelDia stores={stores} users={users} primera={esCuentaTienda(user) ? user.tienda_id : tiendaSel} ventas={ventas} ventasItems={ventasItems} ventasAbonos={ventasAbonos} ventasAjustes={ventasAjustes} metas={metas} isMobile={isMobile} onVerLista={onVerListaHoy}/>
 
       {tarjetaMes}
 
@@ -12466,16 +12540,14 @@ function VentasMetricasScreen({ user, stores, users, ventas, ventasItems, ventas
         ); })() : <div style={{ fontFamily:font.body, fontSize:12.5, color:C.textMuted, textAlign:"center", padding:16 }}>Aún no hay metas asignadas o ventas este mes para armar el ranking.</div>}
       </SeccionVenta>
 
-      <SeccionVenta icon="user" titulo="Ventas por asesor" derecha={!isMobile && "Toca un título para ordenar"}>
-        {(() => {
-          return tablaVentasAsesor(dataAsesores);
-        })()}
+      <SeccionVenta icon="user" titulo="Ventas por asesor" derecha={selectorPeriodoAsesores}>
+        {asesoresPeriodo==="hoy" ? tablaVentasHoyAsesor(null) : tablaVentasAsesor(dataAsesores)}
       </SeccionVenta>
       </>)}
 
       {vistaAsesor && tiendaSel && (
-        <SeccionVenta icon="user" titulo="Ventas por asesor" derecha={!isMobile && "Toca un título para ordenar"}>
-          {tablaVentasAsesor(dataAsesores.filter(d=>Math.round(d.sinServicios)!==0))}
+        <SeccionVenta icon="user" titulo="Ventas por asesor" derecha={selectorPeriodoAsesores}>
+          {asesoresPeriodo==="hoy" ? tablaVentasHoyAsesor(tiendaSel) : tablaVentasAsesor(dataAsesores.filter(d=>Math.round(d.sinServicios)!==0))}
         </SeccionVenta>
       )}
 
